@@ -1,0 +1,121 @@
+name: v6 Weekly Async Liveness Check & Dead-Link Filter ($0)
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "planetary-lakehouse"
+  cancel-in-progress: false
+
+jobs:
+  weekly_liveness_check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Download Latest v6 Live Parquet & Extract Open URLs
+        env:
+          PYTHONPATH: .
+          RELEASE_TAG: latest-planetary-v6
+        run: |
+          python - << 'PY'
+          import json
+          import os
+          from pathlib import Path
+          import duckdb
+          import requests
+
+          repo = os.getenv("GITHUB_REPOSITORY", "youssef-m-zayed/global-opportunities-wiki-engine")
+          tag = os.getenv("RELEASE_TAG", "latest-planetary-v6")
+          pq_path = Path("data/lakehouse/live_opportunities.parquet")
+          pq_path.parent.mkdir(parents=True, exist_ok=True)
+          out_urls = Path("data/out/sample_urls.json")
+          out_urls.parent.mkdir(parents=True, exist_ok=True)
+
+          url = f"https://github.com/{repo}/releases/download/{tag}/live_opportunities.parquet"
+          r = requests.get(url, timeout=60, stream=True)
+          r.raise_for_status()
+          with pq_path.open("wb") as fh:
+              for chunk in r.iter_content(chunk_size=1024 * 256):
+                  if chunk:
+                      fh.write(chunk)
+
+          con = duckdb.connect()
+          rows = con.execute(f"""
+              SELECT DISTINCT official_url
+              FROM read_parquet('{pq_path.as_posix()}')
+              WHERE status <> 'expired' AND official_url LIKE 'http%'
+              ORDER BY official_url
+              LIMIT 2500
+          """).fetchall()
+          urls = [row[0] for row in rows if row[0]]
+          out_urls.write_text(json.dumps(urls), encoding="utf-8")
+          print(f"[liveness] Extracted {len(urls)} open URLs for verification.")
+          PY
+      - name: Run Async Liveness Checker
+        env:
+          PYTHONPATH: .
+          LIVENESS_INPUT_JSON: data/out/sample_urls.json
+          LIVENESS_CONCURRENCY: "50"
+          LIVENESS_TIMEOUT_SEC: "10"
+        run: python layer4_quality_engine/async_liveness_checker.py
+      - name: Filter Dead Links (404/410) from Live Parquet
+        env:
+          PYTHONPATH: .
+        run: |
+          python - << 'PY'
+          import json
+          from pathlib import Path
+          import duckdb
+
+          report_path = Path("data/out/liveness_report.json")
+          pq_path = Path("data/lakehouse/live_opportunities.parquet")
+          if not report_path.exists() or not pq_path.exists():
+              print("[liveness] Missing report or parquet; skipping filter.")
+              raise SystemExit(0)
+
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          dead = [u for u, code in report.get("statuses", {}).items() if code in (404, 410)]
+          print(f"[liveness] Found {len(dead)} dead URLs (404/410).")
+          if not dead:
+              raise SystemExit(0)
+
+          dead_json = Path("data/out/dead_urls.json")
+          dead_json.write_text(json.dumps([{"official_url": u} for u in dead]), encoding="utf-8")
+
+          tmp_pq = Path("data/lakehouse/live_opportunities_clean.parquet")
+          con = duckdb.connect()
+          con.execute(f"""
+              COPY (
+                  SELECT l.*
+                  FROM read_parquet('{pq_path.as_posix()}') l
+                  LEFT JOIN read_json_auto('{dead_json.as_posix()}') d
+                    ON l.official_url = d.official_url
+                  WHERE d.official_url IS NULL
+              ) TO '{tmp_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
+          """)
+          tmp_pq.replace(pq_path)
+          print("[liveness] Filtered dead URLs and updated live_opportunities.parquet.")
+          PY
+      - name: Publish Cleaned Parquet to Hugging Face Datasets ($0)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: python layer3_lakehouse/publish_to_huggingface.py
+      - name: Publish Cleaned Parquet & Liveness Report to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-planetary-v6
+          files: |
+            data/lakehouse/live_opportunities.parquet
+            data/out/liveness_report.json
