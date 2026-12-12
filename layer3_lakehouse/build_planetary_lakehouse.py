@@ -108,7 +108,7 @@ def build_lakehouse() -> None:
         )
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY dedup_key
-            ORDER BY COALESCE(opportunity_score, source_trust, 0) DESC, COALESCE(ingested_at, '') DESC
+            ORDER BY COALESCE(opportunity_score, source_trust, 0) DESC, COALESCE(CAST(ingested_at AS VARCHAR), '') DESC
         ) = 1
         """
     )
@@ -141,15 +141,15 @@ def build_lakehouse() -> None:
             COALESCE(region, 'Global') AS region,
             COALESCE(delivery_mode, 'in_person') AS delivery_mode,
             COALESCE(deadline, 'Rolling') AS deadline,
-            deadline_iso,
+            CAST(deadline_iso AS VARCHAR) AS deadline_iso,
             TRY_CAST(days_to_deadline AS INTEGER) AS days_to_deadline,
             COALESCE(status, 'rolling') AS status,
             COALESCE(official_url, '') AS official_url,
             COALESCE(funder_domain, '') AS funder_domain,
             COALESCE(TRY_CAST(source_trust AS INTEGER), 80) AS source_trust,
             COALESCE(TRY_CAST(opportunity_score AS INTEGER), COALESCE(TRY_CAST(source_trust AS INTEGER), 75)) AS opportunity_score,
-            COALESCE(last_verified_utc, '') AS last_verified_utc,
-            COALESCE(ingested_at, '') AS ingested_at
+            COALESCE(CAST(last_verified_utc AS VARCHAR), '') AS last_verified_utc,
+            COALESCE(CAST(ingested_at AS VARCHAR), '') AS ingested_at
         FROM all_records
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY COALESCE(iso2, 'XX'), COALESCE(simhash64, dedup_key)
@@ -296,9 +296,9 @@ def build_lakehouse() -> None:
         (folder / "map_counts.json").write_text(json.dumps(map_counts, indent=2), encoding="utf-8")
         (folder / "stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
         (folder / "facets.json").write_text(json.dumps(facets, indent=2), encoding="utf-8")
-        (folder / "preview_opportunities.json").write_text(json.dumps(preview_json, ensure_ascii=False), encoding="utf-8")
-        (folder / "new_today.json").write_text(json.dumps(new_today_json, ensure_ascii=False), encoding="utf-8")
-        (folder / "egypt_top_feed.json").write_text(json.dumps(egypt_json, ensure_ascii=False), encoding="utf-8")
+        (folder / "preview_opportunities.json").write_text(json.dumps(preview_json, ensure_ascii=False, default=str), encoding="utf-8")
+        (folder / "new_today.json").write_text(json.dumps(new_today_json, ensure_ascii=False, default=str), encoding="utf-8")
+        (folder / "egypt_top_feed.json").write_text(json.dumps(egypt_json, ensure_ascii=False, default=str), encoding="utf-8")
 
     print(f"[layer3-v6] Sovereign Lakehouse Ready: total={total_clean:,}, live={live_cnt:,}, graph={graph_cnt:,}, zero_barrier={zero_barrier_cnt:,}, new_today={len(new_today_json):,}")
 

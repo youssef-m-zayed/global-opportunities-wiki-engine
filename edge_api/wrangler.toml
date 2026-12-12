@@ -1,0 +1,6 @@
+﻿name = "global-opportunities-edge-api"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+PAGES_BASE = "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data"

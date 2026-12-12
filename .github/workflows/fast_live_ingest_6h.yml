@@ -102,6 +102,19 @@ jobs:
             data/out/facets.json
             data/out/new_today.json
             data/out/egypt_top_feed.json
+      - name: Sync Cumulative Parquet -> Supabase PostgreSQL (Stage 2)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
+        run: python sync/sync_parquet_to_postgres.py
+      - name: Auto-Publish New Opportunities to Telegram Channel (Stage 3)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || '' }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || '' }}
+        run: python channels/telegram_autopublisher.py
       - name: Upload Live Web App + Headless JSON Feeds to GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
