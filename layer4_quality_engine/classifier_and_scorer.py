@@ -59,7 +59,65 @@ EDU_RULES = [
 ]
 
 HIGH_TRUST_TLDS = (".gov", ".edu", ".int", ".europa.eu", ".un.org", ".ac.uk", ".ac.jp", ".edu.eg", ".gov.eg", "worldbank.org", "nih.gov", "nsf.gov", "ukri.org")
-ISO_DATE_RE = re.compile(r"(20\d{2})[-/](\d{1,2})[-/](\d{1,2})")
+ISO_DATE_RE = re.compile(r"((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})")
+MMDDYYYY_RE = re.compile(r"^(\d{2})(\d{2})((?:19|20)\d{2})$")
+MDY_SLASH_RE = re.compile(r"^(\d{1,2})[-/](\d{1,2})[-/]((?:19|20)\d{2})$")
+
+COUNTRY_TO_ISO2 = {
+    "afghanistan": "AF", "albania": "AL", "algeria": "DZ", "argentina": "AR",
+    "armenia": "AM", "australia": "AU", "austria": "AT", "azerbaijan": "AZ",
+    "bahrain": "BH", "bangladesh": "BD", "belarus": "BY", "belgium": "BE",
+    "bolivia": "BO", "bosnia and herzegovina": "BA", "botswana": "BW", "brazil": "BR",
+    "bulgaria": "BG", "cambodia": "KH", "cameroon": "CM", "canada": "CA",
+    "chile": "CL", "china": "CN", "colombia": "CO", "costa rica": "CR",
+    "croatia": "HR", "cuba": "CU", "cyprus": "CY", "czech republic": "CZ",
+    "czechia": "CZ", "denmark": "DK", "dominican republic": "DO", "ecuador": "EC",
+    "egypt": "EG", "estonia": "EE", "ethiopia": "ET", "finland": "FI",
+    "france": "FR", "georgia": "GE", "germany": "DE", "ghana": "GH",
+    "greece": "GR", "guatemala": "GT", "hong kong": "HK", "hungary": "HU",
+    "iceland": "IS", "india": "IN", "indonesia": "ID", "iran": "IR",
+    "iraq": "IQ", "ireland": "IE", "israel": "IL", "italy": "IT",
+    "jamaica": "JM", "japan": "JP", "jordan": "JO", "kazakhstan": "KZ",
+    "kenya": "KE", "kuwait": "KW", "kyrgyzstan": "KG", "latvia": "LV",
+    "lebanon": "LB", "libya": "LY", "lithuania": "LT", "luxembourg": "LU",
+    "malaysia": "MY", "malta": "MT", "mexico": "MX", "moldova": "MD",
+    "mongolia": "MN", "morocco": "MA", "mozambique": "MZ", "myanmar": "MM",
+    "namibia": "NA", "nepal": "NP", "netherlands": "NL", "the netherlands": "NL",
+    "new zealand": "NZ", "nicaragua": "NI", "nigeria": "NG", "north macedonia": "MK",
+    "norway": "NO", "oman": "OM", "pakistan": "PK", "palestine": "PS",
+    "panama": "PA", "paraguay": "PY", "peru": "PE", "philippines": "PH",
+    "poland": "PL", "portugal": "PT", "qatar": "QA", "romania": "RO",
+    "russia": "RU", "russian federation": "RU", "rwanda": "RW", "saudi arabia": "SA",
+    "senegal": "SN", "serbia": "RS", "singapore": "SG", "slovakia": "SK",
+    "slovenia": "SI", "somalia": "SO", "south africa": "ZA", "south korea": "KR",
+    "republic of korea": "KR", "korea": "KR", "spain": "ES", "sri lanka": "LK",
+    "sudan": "SD", "sweden": "SE", "switzerland": "CH", "syria": "SY",
+    "taiwan": "TW", "tajikistan": "TJ", "tanzania": "TZ", "thailand": "TH",
+    "tunisia": "TN", "turkey": "TR", "turkiye": "TR", "türkiye": "TR",
+    "uganda": "UG", "ukraine": "UA", "united arab emirates": "AE", "uae": "AE",
+    "united kingdom": "GB", "uk": "GB", "great britain": "GB", "england": "GB",
+    "united states": "US", "united states of america": "US", "usa": "US",
+    "uruguay": "UY", "uzbekistan": "UZ", "venezuela": "VE", "vietnam": "VN",
+    "viet nam": "VN", "yemen": "YE", "zambia": "ZM", "zimbabwe": "ZW",
+    "european union": "EU", "europe": "EU",
+}
+VALID_ISO2_CODES = set(COUNTRY_TO_ISO2.values())
+
+
+def normalize_iso2(country: str, iso2: str = "") -> str:
+    code = (iso2 or "").strip().upper()[:2]
+    if len(code) == 2 and code.isalpha() and code != "XX":
+        return code
+    raw_country = (country or "").strip()
+    if len(raw_country) == 2 and raw_country.upper() in VALID_ISO2_CODES:
+        return raw_country.upper()
+    cleaned = re.sub(r"\([^)]*\)", "", raw_country).strip().lower()
+    if cleaned in COUNTRY_TO_ISO2:
+        return COUNTRY_TO_ISO2[cleaned]
+    for name, cc in COUNTRY_TO_ISO2.items():
+        if name in cleaned:
+            return cc
+    return "XX"
 
 
 def normalize_text(text: str) -> str:
@@ -194,11 +252,21 @@ def parse_deadline_lifecycle(deadline_str: str) -> tuple[str | None, int | None,
     raw = (deadline_str or "").strip()
     if not raw or any(k in raw.lower() for k in ("rolling", "ongoing", "open", "check", "varies")):
         return None, None, "rolling"
-    m = ISO_DATE_RE.search(raw)
-    if not m:
+    y = mo = d = None
+    m_mmdd = MMDDYYYY_RE.match(raw)
+    if m_mmdd:
+        mo, d, y = int(m_mmdd.group(1)), int(m_mmdd.group(2)), int(m_mmdd.group(3))
+    else:
+        m_iso = ISO_DATE_RE.search(raw)
+        if m_iso:
+            y, mo, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+        else:
+            m_mdy = MDY_SLASH_RE.match(raw)
+            if m_mdy:
+                mo, d, y = int(m_mdy.group(1)), int(m_mdy.group(2)), int(m_mdy.group(3))
+    if y is None:
         return None, None, "open"
     try:
-        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         dt = date(y, mo, d)
         today = datetime.now(timezone.utc).date()
         delta = (dt - today).days
@@ -268,7 +336,8 @@ def enrich_record(rec: dict) -> dict:
     desc = (rec.get("description") or "").strip()
     url = (rec.get("official_url") or "").strip()
     country = (rec.get("country") or "Global").strip()
-    iso2 = (rec.get("iso2") or "XX").upper()[:2]
+    iso2 = normalize_iso2(country, rec.get("iso2") or "")
+    rec["iso2"] = iso2
     region = (rec.get("region") or "Global").strip()
     blob = f"{title} {desc} {rec.get('funding', '')}"
 

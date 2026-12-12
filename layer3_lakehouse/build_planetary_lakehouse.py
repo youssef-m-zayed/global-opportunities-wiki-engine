@@ -166,6 +166,7 @@ def build_lakehouse() -> None:
         COPY (
             SELECT * FROM clean_records
             WHERE category_l1 <> 'funder_graph'
+              AND NOT (source_provider = 'grants_gov' AND status = 'expired')
             ORDER BY opportunity_score DESC, source_trust DESC
         ) TO '{live_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
         """
@@ -220,8 +221,12 @@ def build_lakehouse() -> None:
         SELECT {', '.join(preview_cols)}
         FROM clean_records
         WHERE category_l1 <> 'funder_graph' AND status <> 'expired'
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY source_provider
+            ORDER BY opportunity_score DESC, source_trust DESC
+        ) <= 100
         ORDER BY opportunity_score DESC, source_trust DESC
-        LIMIT 1000
+        LIMIT 1200
         """
     ).fetchall()
     preview_json = [dict(zip(preview_cols, row)) for row in preview_rows]

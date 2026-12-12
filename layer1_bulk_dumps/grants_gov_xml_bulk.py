@@ -45,9 +45,15 @@ def parse_grants_xml_bulk(max_rows: int = MAX_RECORDS) -> list[dict]:
                     opp_id = elem.findtext("{*}OpportunityID") or ""
                     title = elem.findtext("{*}OpportunityTitle") or "US Federal Grant"
                     agency = elem.findtext("{*}AgencyName") or "US Federal Agency"
-                    close_raw = elem.findtext("{*}CloseDate") or "Rolling"
+                    close_raw = (elem.findtext("{*}CloseDate") or "Rolling").strip()
                     if len(close_raw) == 8 and close_raw.isdigit():
                         close_date = f"{close_raw[4:8]}-{close_raw[0:2]}-{close_raw[2:4]}"
+                        try:
+                            if datetime.strptime(close_date, "%Y-%m-%d").date() < datetime.now(timezone.utc).date():
+                                elem.clear()
+                                continue
+                        except ValueError:
+                            pass
                     else:
                         close_date = close_raw
                     records.append(

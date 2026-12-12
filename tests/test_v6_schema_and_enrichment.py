@@ -111,7 +111,50 @@ def test_enrichment_across_diverse_opportunities():
         assert r["status"] in STATUS_ENUM
         assert len(r["simhash64"]) == 16
 
-    print(f"V6_SCHEMA_UNIT_TESTS=PASS ({len(enriched)} diverse records verified across all 30+ canonical columns)")
+    # 5. MMDDYYYY date parsing & Country-to-ISO2 normalization checks
+    mmdd_rec = enrich_record(
+        build_record(
+            source_id="GRANTS-MMDD",
+            title="Legacy MMDDYYYY Grant",
+            country="United Kingdom",
+            iso2="XX",
+            region="Europe",
+            track="research_grant",
+            apply_with="Grants.gov",
+            funding="Federal Grant",
+            deadline="04292015",
+            official_url="https://grants.gov/legacy",
+            ielts_req="No",
+            fee_usd=0.0,
+            egypt_eligible="Verify",
+            source_trust=98,
+        )
+    )
+    assert mmdd_rec["deadline_iso"] == "2015-04-29", mmdd_rec
+    assert mmdd_rec["status"] == "expired", mmdd_rec
+    assert mmdd_rec["iso2"] == "GB", mmdd_rec
+
+    eg_rec = enrich_record(
+        build_record(
+            source_id="EG-NORM-1",
+            title="Cairo Research Fellowship",
+            country="Egypt",
+            iso2="",
+            region="Africa",
+            track="fellowship",
+            apply_with="Portal",
+            funding="Fully Funded",
+            deadline="Rolling",
+            official_url="https://example.edu.eg/fellowship",
+            ielts_req="No",
+            fee_usd=0.0,
+            egypt_eligible="Yes",
+            source_trust=95,
+        )
+    )
+    assert eg_rec["iso2"] == "EG", eg_rec
+
+    print(f"V6_SCHEMA_UNIT_TESTS=PASS ({len(enriched) + 2} diverse records verified across all 30+ canonical columns)")
 
 
 if __name__ == "__main__":
