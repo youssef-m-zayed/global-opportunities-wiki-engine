@@ -1,0 +1,119 @@
+name: v6 Fast Live Ingest + Cumulative Lakehouse + Pages (Every 6h, $0)
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "planetary-lakehouse"
+  cancel-in-progress: false
+
+jobs:
+  fast_live_connectors:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        connector:
+          - grants_gov
+          - eu_funding_tenders
+          - devpost_hackathons
+          - global_remote_boards
+          - reliefweb
+          - ukri_gtr
+          - arbeitnow
+          - simplify_jobs
+          - clinical_trials
+          - nih_reporter
+          - iati_datastore
+          - cordis_eu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run Fast Connector (${{ matrix.connector }})
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          GRANTS_GOV_MAX_ROWS: "15000"
+          EU_TENDERS_MAX_PAGES: "50"
+          DEVPOST_MAX_PAGES: "30"
+          CLINICALTRIALS_MAX_ROWS: "15000"
+          NIH_MAX_ROWS: "15000"
+          RELIEFWEB_MAX_ROWS: "2000"
+          UKRI_MAX_PAGES: "40"
+          ARBEITNOW_MAX_PAGES: "12"
+          RELIEFWEB_APPNAME: ${{ secrets.RELIEFWEB_APPNAME || 'youssef-global-opportunities-wiki' }}
+          IATI_SUBSCRIPTION_KEY: ${{ secrets.IATI_SUBSCRIPTION_KEY || '' }}
+        run: python connectors/${{ matrix.connector }}.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-${{ matrix.connector }}
+          path: data/raw/*.ndjson
+          if-no-files-found: ignore
+          retention-days: 2
+
+  merge_publish_pages:
+    needs: [fast_live_connectors]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: data/raw
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Cumulative DuckDB Merge + Delta Feeds
+        env:
+          PYTHONPATH: .
+          RELEASE_TAG: latest-planetary-v6
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: python layer3_lakehouse/build_planetary_lakehouse.py
+      - name: Publish Cumulative Lakehouse to Hugging Face Datasets ($0 Unlimited)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: python layer3_lakehouse/publish_to_huggingface.py
+      - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-planetary-v6
+          name: Latest Planetary v6 Cumulative Lakehouse Snapshot
+          files: |
+            data/lakehouse/live_opportunities.parquet
+            data/lakehouse/funder_and_award_graph.parquet
+            data/out/map_counts.json
+            data/out/stats.json
+            data/out/facets.json
+            data/out/new_today.json
+            data/out/egypt_top_feed.json
+      - name: Upload Live Web App + Headless JSON Feeds to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy_live_site:
+    needs: merge_publish_pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Global Opportunities Wikipedia v6 to GitHub Pages ($0)
+        id: deployment
+        uses: actions/deploy-pages@v4

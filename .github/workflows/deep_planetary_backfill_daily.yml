@@ -1,0 +1,138 @@
+name: v6 Deep Planetary Backfill (20-Shard Common Crawl + Uncapped Bulk Dumps, Daily $0)
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "planetary-lakehouse"
+  cancel-in-progress: false
+
+jobs:
+  uncapped_bulk_dumps:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        script:
+          - layer1_bulk_dumps/grants_gov_xml_bulk.py
+          - layer1_bulk_dumps/openalex_funders_institutions.py
+          - layer1_bulk_dumps/nsf_awards_bulk.py
+          - connectors/world_bank_projects.py
+          - layer2_planetary_crawler/sitemap_harvester.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run Deep Bulk Dump (${{ matrix.script }})
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          GRANTS_XML_MAX_ROWS: "250000"
+          OPENALEX_MAX_FUNDERS: "35000"
+          OPENALEX_MAX_INSTITUTIONS: "50000"
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY || '' }}
+          NSF_MAX_ROWS: "40000"
+          WORLDBANK_MAX_ROWS: "25000"
+          SITEMAP_MAX_URLS_PER_SITE: "150"
+          SITEMAP_MAX_FETCH_HTML: "40"
+        run: python ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deep-bulk-${{ strategy.job-index }}
+          path: data/raw/*.ndjson
+          if-no-files-found: ignore
+          retention-days: 2
+
+  common_crawl_20_shards:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run Planetary Common Crawl Shard ${{ matrix.shard_id }}/20
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          SHARD_ID: ${{ matrix.shard_id }}
+          TOTAL_SHARDS: "20"
+          CC_MAX_WARC_FETCHES: "100"
+        run: python layer2_planetary_crawler/common_crawl_cdx_harvester.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cc-shard-${{ matrix.shard_id }}
+          path: data/raw/*.ndjson
+          if-no-files-found: ignore
+          retention-days: 2
+
+  cumulative_merge_and_publish:
+    needs: [uncapped_bulk_dumps, common_crawl_20_shards]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: data/raw
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Cumulative DuckDB Merge (Upsert into Planetary Parquet)
+        env:
+          PYTHONPATH: .
+          RELEASE_TAG: latest-planetary-v6
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: python layer3_lakehouse/build_planetary_lakehouse.py
+      - name: Publish Cumulative Lakehouse to Hugging Face Datasets ($0 Unlimited)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: python layer3_lakehouse/publish_to_huggingface.py
+      - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-planetary-v6
+          name: Latest Planetary v6 Cumulative Lakehouse Snapshot
+          files: |
+            data/lakehouse/live_opportunities.parquet
+            data/lakehouse/funder_and_award_graph.parquet
+            data/out/map_counts.json
+            data/out/stats.json
+            data/out/facets.json
+            data/out/new_today.json
+            data/out/egypt_top_feed.json
+      - name: Upload Live Web App + Headless JSON Feeds to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy_live_site:
+    needs: cumulative_merge_and_publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Global Opportunities Wikipedia v6 to GitHub Pages ($0)
+        id: deployment
+        uses: actions/deploy-pages@v4

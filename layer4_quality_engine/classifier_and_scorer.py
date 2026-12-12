@@ -1,0 +1,302 @@
+"""Layer 4 (v6): Zero-LLM 10,000 rec/s Sovereign 30-Column Taxonomy, Lifecycle & Ranking Engine ($0)."""
+import hashlib
+import re
+from datetime import date, datetime, timezone
+from urllib.parse import urlparse
+
+TRACK_RULES = [
+    ("degree_scholarship", ("scholarship", "bachelor", "master", "phd", "doctoral", "tuition", "stipend", "undergraduate", "postgraduate", "bursary")),
+    ("fellowship", ("fellowship", "exchange", "summer school", "visiting student", "leadership program", "residency", "erasmus")),
+    ("startup_grant", ("incubator", "accelerator", "seed funding", "startup", "venture", "entrepreneur", "microgrant", "monetarygrant")),
+    ("competition_hackathon", ("hackathon", "competition", "olympiad", "challenge", "prize", "contest", "devpost")),
+    ("free_course", ("course", "certification", "mooc", "bootcamp", "opencourseware", "training", "academy", "workshop")),
+    ("volunteering", ("volunteer", "solidarity corps", "civic service", "humanitarian")),
+    ("remote_job_internship", ("internship", "intern ", "summer 2027", "new grad", "apprenticeship", "ausbildung", "remote role", "salaried")),
+    ("clinical_research_graph", ("clinical trial", "clinicaltrials.gov", "recruiting", "nct0")),
+    ("research_grant", ("horizon europe", "nih ", "nsf ", "ukri", "research grant", "federal grant", "cordis")),
+]
+
+CATEGORY_L1_MAP = {
+    "degree_scholarship": "scholarships",
+    "scholarship_fellowship": "scholarships",
+    "fellowship": "fellowships_exchanges",
+    "eu_grant_erasmus_horizon": "grants_funding",
+    "startup_grant": "grants_funding",
+    "research_grant": "grants_funding",
+    "federal_grant": "grants_funding",
+    "competition_hackathon": "hackathons_competitions",
+    "hackathon_competition": "hackathons_competitions",
+    "remote_job_internship": "jobs_internships",
+    "eu_job_internship": "jobs_internships",
+    "internship": "jobs_internships",
+    "humanitarian_job": "volunteering_humanitarian",
+    "humanitarian_training": "courses_training",
+    "volunteering": "volunteering_humanitarian",
+    "free_course": "courses_training",
+    "clinical_trial": "research_clinical",
+    "clinical_research_graph": "research_clinical",
+    "research_funder_graph": "funder_graph",
+    "funder_and_aid_graph": "funder_graph",
+}
+
+FIELD_RULES = [
+    ("medical_nursing", ("health", "medical", "medicine", "nursing", "clinical", "biomed", "public health", "hospital", "pharma", "biology", "biochem", "nih")),
+    ("ai_computer_science", ("ai ", "artificial intelligence", "machine learning", "software", "computer science", "data science", "cyber", "cloud", "developer", "coding", "python", "hackathon")),
+    ("engineering", ("engineering", "robotics", "aerospace", "mechanical", "electrical", "civil", "energy", "renewable", "hardware")),
+    ("business_startups", ("business", "startup", "entrepreneur", "finance", "economics", "management", "mba", "marketing", "venture", "accelerator")),
+    ("sciences", ("physics", "chemistry", "mathematics", "climate", "environment", "earth", "space", "astronomy", "geospatial", "nsf")),
+    ("social_impact_law", ("humanitarian", "policy", "law", "human rights", "development", "education", "diplomacy", "un ", "ngo", "sustainability", "youth")),
+    ("humanities_arts", ("arts", "design", "journalism", "media", "film", "literature", "history", "culture", "architecture")),
+]
+
+EDU_RULES = [
+    ("high_school", ("high school", "secondary", "pre-college", "pre-university", "grade 12", "teen")),
+    ("undergraduate", ("undergraduate", "bachelor", "bsc", "ba ", "college student", "university student")),
+    ("master", ("master", "msc", "ma ", "mba", "graduate student", "postgraduate")),
+    ("phd", ("phd", "doctoral", "doctorate", "dphil")),
+    ("postdoc", ("postdoc", "post-doc", "postdoctoral")),
+    ("professional", ("early career", "mid-career", "professional", "founder", "engineer", "senior", "manager", "salaried")),
+]
+
+HIGH_TRUST_TLDS = (".gov", ".edu", ".int", ".europa.eu", ".un.org", ".ac.uk", ".ac.jp", ".edu.eg", ".gov.eg", "worldbank.org", "nih.gov", "nsf.gov", "ukri.org")
+ISO_DATE_RE = re.compile(r"(20\d{2})[-/](\d{1,2})[-/](\d{1,2})")
+
+
+def normalize_text(text: str) -> str:
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", (text or "").lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def extract_domain(url: str) -> str:
+    try:
+        return urlparse(url).netloc.lower().removeprefix("www.")
+    except Exception:
+        return ""
+
+
+def compute_simhash64(text: str) -> str:
+    tokens = normalize_text(text).split()
+    if not tokens:
+        return "0000000000000000"
+    v = [0] * 64
+    for tok in tokens:
+        h = int(hashlib.md5(tok.encode("utf-8")).hexdigest()[:16], 16)
+        for i in range(64):
+            v[i] += 1 if (h & (1 << i)) else -1
+    fp = 0
+    for i in range(64):
+        if v[i] > 0:
+            fp |= 1 << i
+    return f"{fp:016x}"
+
+
+def infer_source_provider(source_id: str, url: str) -> str:
+    sid = (source_id or "").upper()
+    prefixes = [
+        ("GRANTS", "grants_gov"),
+        ("EU-SEDIA", "eu_funding_tenders"),
+        ("CORDIS", "cordis_eu"),
+        ("WB-", "world_bank"),
+        ("DEVPOST", "devpost"),
+        ("REMOTIVE", "remotive"),
+        ("REMOTEOK", "remoteok"),
+        ("JOBICY", "jobicy"),
+        ("ARBEIT", "arbeitnow"),
+        ("RW", "reliefweb"),
+        ("UKRI", "ukri_gtr"),
+        ("NIH", "nih_reporter"),
+        ("NSF", "nsf_awards"),
+        ("NCT", "clinical_trials"),
+        ("CT-", "clinical_trials"),
+        ("IATI", "iati_datastore"),
+        ("OA-", "openalex"),
+        ("SIMPLIFY", "simplify_jobs"),
+        ("SITEMAP", "sitemap_crawler"),
+        ("CC-", "common_crawl"),
+    ]
+    for pfx, prov in prefixes:
+        if sid.startswith(pfx):
+            return prov
+    dom = extract_domain(url)
+    return dom.split(".")[0] if dom else "web_discovery"
+
+
+def classify_track(title: str, description: str = "", existing_track: str = "") -> str:
+    if existing_track and existing_track not in ("other", "unknown", "web_crawl", "general_opportunity"):
+        return existing_track
+    blob = f" {title} {description} ".lower()
+    for track_name, keywords in TRACK_RULES:
+        if any(kw in blob for kw in keywords):
+            return track_name
+    return existing_track or "general_opportunity"
+
+
+def classify_category_l1(track: str, title: str = "") -> str:
+    if track in CATEGORY_L1_MAP:
+        return CATEGORY_L1_MAP[track]
+    low = (title or "").lower()
+    if "scholarship" in low or "tuition" in low:
+        return "scholarships"
+    if "fellowship" in low or "exchange" in low:
+        return "fellowships_exchanges"
+    if "hackathon" in low or "competition" in low or "prize" in low:
+        return "hackathons_competitions"
+    if "grant" in low or "funding" in low:
+        return "grants_funding"
+    if "intern" in low or "job" in low or "engineer" in low:
+        return "jobs_internships"
+    return "grants_funding"
+
+
+def classify_fields(blob: str) -> str:
+    low = f" {blob} ".lower()
+    matched = [name for name, kws in FIELD_RULES if any(kw in low for kw in kws)]
+    return "|".join(matched[:3]) if matched else "all_fields"
+
+
+def classify_education(blob: str, category_l1: str) -> str:
+    low = f" {blob} ".lower()
+    matched = [name for name, kws in EDU_RULES if any(kw in low for kw in kws)]
+    if matched:
+        return "|".join(matched[:3])
+    if category_l1 == "jobs_internships":
+        return "undergraduate|professional"
+    return "open_any"
+
+
+def classify_funding_type(text: str, existing: str = "") -> str:
+    low = f"{text} {existing}".lower()
+    if any(k in low for k in ("fully funded", "full funding", "100% tuition", "full scholarship", "full-ride", "full_scholarship")):
+        return "fully_funded"
+    if any(k in low for k in ("salaried", "salary", "paid", "stipend")):
+        return "paid_salaried"
+    if any(k in low for k in ("prize", "cash", "award", "bounty")):
+        return "prize_cash"
+    if any(k in low for k in ("grant", "horizon", "erasmus", "world bank", "nih", "nsf", "ukri", "seed")):
+        return "research_grant"
+    if any(k in low for k in ("partial", "tuition waiver", "discount")):
+        return "partial_funded"
+    if any(k in low for k in ("free", "no fee", "$0")):
+        return "free_program"
+    return "varies"
+
+
+def classify_delivery_mode(country: str, blob: str) -> str:
+    low = f"{country} {blob}".lower()
+    if "hybrid" in low:
+        return "hybrid"
+    if any(k in low for k in ("online", "remote", "virtual", "anywhere", "worldwide")):
+        return "remote_online"
+    return "in_person"
+
+
+def parse_deadline_lifecycle(deadline_str: str) -> tuple[str | None, int | None, str]:
+    raw = (deadline_str or "").strip()
+    if not raw or any(k in raw.lower() for k in ("rolling", "ongoing", "open", "check", "varies")):
+        return None, None, "rolling"
+    m = ISO_DATE_RE.search(raw)
+    if not m:
+        return None, None, "open"
+    try:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        dt = date(y, mo, d)
+        today = datetime.now(timezone.utc).date()
+        delta = (dt - today).days
+        if delta < 0:
+            st = "expired"
+        elif delta <= 7:
+            st = "closing_7d"
+        elif delta <= 30:
+            st = "closing_30d"
+        else:
+            st = "open"
+        return dt.isoformat(), delta, st
+    except Exception:
+        return None, None, "open"
+
+
+def infer_eligible_nationalities(egypt_eligible: str, iso2: str, region: str, blob: str) -> str:
+    low = blob.lower()
+    tags: list[str] = []
+    if any(k in low for k in ("worldwide", "all nationalities", "global", "anywhere", "international")):
+        tags.append("ALL")
+    if (egypt_eligible or "").lower() == "yes" or (iso2 or "").upper() == "EG":
+        tags.append("EG")
+    if any(k in low for k in ("mena", "middle east", "arab", "north africa")):
+        tags.append("MENA")
+    if "africa" in low or "africa" in (region or "").lower():
+        tags.append("AFRICA")
+    if (iso2 or "").upper() == "EU" or "europe" in (region or "").lower():
+        tags.append("EU")
+    return "|".join(dict.fromkeys(tags)) if tags else "VERIFY"
+
+
+def score_domain_trust(url: str, base_trust: int = 70) -> int:
+    host = extract_domain(url)
+    if any(host.endswith(tld) or tld in host for tld in HIGH_TRUST_TLDS):
+        return max(base_trust, 98)
+    if host.endswith(".org"):
+        return max(base_trust, 85)
+    return base_trust
+
+
+def compute_opportunity_score(trust: int, funding_type: str, zero_barrier: bool, status: str) -> int:
+    score = int(trust * 0.5)
+    funding_bonus = {
+        "fully_funded": 25,
+        "paid_salaried": 22,
+        "research_grant": 20,
+        "prize_cash": 18,
+        "free_program": 15,
+        "partial_funded": 12,
+        "varies": 5,
+    }.get(funding_type, 5)
+    score += funding_bonus
+    if zero_barrier:
+        score += 15
+    if status in ("closing_7d", "closing_30d", "open"):
+        score += 10
+    elif status == "rolling":
+        score += 7
+    elif status == "expired":
+        score = max(10, score - 40)
+    return max(0, min(100, score))
+
+
+def enrich_record(rec: dict) -> dict:
+    title = (rec.get("opportunity_name") or "").strip()
+    desc = (rec.get("description") or "").strip()
+    url = (rec.get("official_url") or "").strip()
+    country = (rec.get("country") or "Global").strip()
+    iso2 = (rec.get("iso2") or "XX").upper()[:2]
+    region = (rec.get("region") or "Global").strip()
+    blob = f"{title} {desc} {rec.get('funding', '')}"
+
+    track = classify_track(title, desc, rec.get("track", ""))
+    cat_l1 = classify_category_l1(track, title)
+    funding_type = classify_funding_type(blob, rec.get("funding", ""))
+    trust = score_domain_trust(url, int(rec.get("source_trust") or 75))
+    fee_usd = float(rec.get("fee_usd") or 0.0)
+    egypt_ok = rec.get("egypt_eligible") or "Verify"
+    ielts_req = rec.get("ielts_req") or "Varies"
+    zero_barrier = (fee_usd == 0.0) and (str(egypt_ok).lower() == "yes") and (not str(ielts_req).lower().startswith("yes"))
+    dl_iso, days_left, status = parse_deadline_lifecycle(rec.get("deadline", ""))
+
+    rec["source_provider"] = rec.get("source_provider") or infer_source_provider(rec.get("id", ""), url)
+    rec["track"] = track
+    rec["category_l1"] = cat_l1
+    rec["fields_of_study"] = classify_fields(blob)
+    rec["education_level"] = classify_education(blob, cat_l1)
+    rec["eligible_nationalities"] = infer_eligible_nationalities(egypt_ok, iso2, region, blob)
+    rec["funding_type"] = funding_type
+    rec["fee_usd"] = fee_usd
+    rec["zero_barrier_flag"] = zero_barrier
+    rec["delivery_mode"] = classify_delivery_mode(country, blob)
+    rec["deadline_iso"] = dl_iso
+    rec["days_to_deadline"] = days_left
+    rec["status"] = status
+    rec["funder_domain"] = extract_domain(url)
+    rec["source_trust"] = trust
+    rec["opportunity_score"] = compute_opportunity_score(trust, funding_type, zero_barrier, status)
+    rec["simhash64"] = compute_simhash64(f"{title} {iso2} {cat_l1}")
+    return rec

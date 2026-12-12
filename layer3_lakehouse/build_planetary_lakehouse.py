@@ -1,0 +1,307 @@
+"""Layer 3B (v6): Sovereign 30-Column Cumulative DuckDB Lakehouse + Multi-Faceted Headless APIs ($0)."""
+import json
+import os
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+import duckdb
+import requests
+from layer4_quality_engine.classifier_and_scorer import enrich_record
+
+RAW_DIR = Path(os.getenv("RAW_DATA_DIR", "data/raw"))
+PREV_DIR = Path(os.getenv("PREV_DATA_DIR", "data/previous"))
+LAKEHOUSE_DIR = Path(os.getenv("LAKEHOUSE_DIR", "data/lakehouse"))
+OUT_DIR = Path(os.getenv("OUT_DATA_DIR", "data/out"))
+DOCS_DATA_DIR = Path(os.getenv("DOCS_DATA_DIR", "docs/data"))
+
+REPO = os.getenv("GITHUB_REPOSITORY", "youssef-m-zayed/global-opportunities-wiki-engine")
+RELEASE_TAG = os.getenv("RELEASE_TAG", "latest-planetary-v6")
+HF_DATASET_REPO = os.getenv("HF_DATASET_REPO", "").strip()
+
+for d in (PREV_DIR, OUT_DIR, LAKEHOUSE_DIR, DOCS_DATA_DIR):
+    d.mkdir(parents=True, exist_ok=True)
+
+
+def download_previous_snapshot(filename: str) -> Path | None:
+    dest = PREV_DIR / filename
+    if dest.exists() and dest.stat().st_size > 1000:
+        return dest
+
+    candidate_urls: list[str] = []
+    if HF_DATASET_REPO:
+        candidate_urls.append(f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main/lakehouse/{filename}")
+    for tag in (RELEASE_TAG, "latest-planetary-v5", "latest-planetary-v4"):
+        candidate_urls.append(f"https://github.com/{REPO}/releases/download/{tag}/{filename}")
+
+    for url in candidate_urls:
+        try:
+            r = requests.get(url, timeout=45, stream=True)
+            if r.status_code == 200:
+                with dest.open("wb") as fh:
+                    for chunk in r.iter_content(chunk_size=1024 * 256):
+                        if chunk:
+                            fh.write(chunk)
+                if dest.stat().st_size > 1000:
+                    print(f"[incremental-v6] Loaded previous {filename} from {url} ({dest.stat().st_size:,} bytes)")
+                    return dest
+        except Exception as exc:
+            print(f"[incremental-v6] Could not fetch {url}: {exc}")
+    return None
+
+
+def enrich_all_raw() -> Path:
+    enriched_path = OUT_DIR / "enriched_all.ndjson"
+    count = 0
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with enriched_path.open("w", encoding="utf-8") as out_f:
+        for ndjson_file in sorted(RAW_DIR.rglob("*.ndjson")):
+            with ndjson_file.open("r", encoding="utf-8") as in_f:
+                for line in in_f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        rec = json.loads(line)
+                        rec = enrich_record(rec)
+                        rec["ingested_at"] = now_iso
+                        out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        count += 1
+                    except Exception:
+                        continue
+    print(f"[layer3-v6] Enriched {count:,} incoming records into 30-column canonical schema.")
+    return enriched_path
+
+
+def build_lakehouse() -> None:
+    enriched = enrich_all_raw()
+    if enriched.stat().st_size == 0:
+        print("[layer3-v6] No incoming records; keeping existing feeds.")
+        return
+
+    con = duckdb.connect()
+    con.execute(
+        f"""
+        CREATE TABLE incoming_raw AS
+        SELECT * FROM read_json_auto('{enriched.as_posix()}', ignore_errors=true, union_by_name=true)
+        """
+    )
+
+    prev_live = download_previous_snapshot("live_opportunities.parquet")
+    prev_graph = download_previous_snapshot("funder_and_award_graph.parquet")
+
+    prev_keys_sql = "SELECT CAST(NULL AS VARCHAR) AS dedup_key WHERE 1=0"
+    if prev_live:
+        prev_keys_sql = f"SELECT dedup_key FROM read_parquet('{prev_live.as_posix()}')"
+    con.execute(f"CREATE TABLE prev_live_keys AS {prev_keys_sql}")
+
+    union_parts = ["SELECT * FROM incoming_raw"]
+    if prev_live:
+        union_parts.append(f"SELECT * FROM read_parquet('{prev_live.as_posix()}')")
+    if prev_graph:
+        union_parts.append(f"SELECT * FROM read_parquet('{prev_graph.as_posix()}')")
+
+    con.execute(
+        f"""
+        CREATE TABLE all_records AS
+        SELECT * FROM (
+            {' UNION ALL BY NAME '.join(union_parts)}
+        )
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY dedup_key
+            ORDER BY COALESCE(opportunity_score, source_trust, 0) DESC, COALESCE(ingested_at, '') DESC
+        ) = 1
+        """
+    )
+
+    # Normalize any legacy v4/v5 rows missing v6 columns cleanly in SQL
+    con.execute(
+        """
+        CREATE TABLE clean_records AS
+        SELECT
+            dedup_key,
+            COALESCE(simhash64, dedup_key) AS simhash64,
+            COALESCE(id, dedup_key) AS id,
+            COALESCE(source_provider, 'legacy') AS source_provider,
+            COALESCE(opportunity_name, 'Untitled Opportunity') AS opportunity_name,
+            COALESCE(category_l1, 'grants_funding') AS category_l1,
+            COALESCE(track, 'other') AS track,
+            COALESCE(fields_of_study, 'all_fields') AS fields_of_study,
+            COALESCE(apply_with, 'Official Portal') AS apply_with,
+            COALESCE(education_level, 'open_any') AS education_level,
+            COALESCE(eligible_nationalities, 'VERIFY') AS eligible_nationalities,
+            COALESCE(egypt_eligible, 'Verify') AS egypt_eligible,
+            COALESCE(ielts_req, 'Varies') AS ielts_req,
+            COALESCE(gpa_heavy, 'No') AS gpa_heavy,
+            COALESCE(funding_type, 'varies') AS funding_type,
+            COALESCE(funding, 'Varies') AS funding,
+            COALESCE(TRY_CAST(fee_usd AS DOUBLE), 0.0) AS fee_usd,
+            COALESCE(TRY_CAST(zero_barrier_flag AS BOOLEAN), FALSE) AS zero_barrier_flag,
+            COALESCE(country, 'Global') AS country,
+            COALESCE(NULLIF(iso2, ''), 'XX') AS iso2,
+            COALESCE(region, 'Global') AS region,
+            COALESCE(delivery_mode, 'in_person') AS delivery_mode,
+            COALESCE(deadline, 'Rolling') AS deadline,
+            deadline_iso,
+            TRY_CAST(days_to_deadline AS INTEGER) AS days_to_deadline,
+            COALESCE(status, 'rolling') AS status,
+            COALESCE(official_url, '') AS official_url,
+            COALESCE(funder_domain, '') AS funder_domain,
+            COALESCE(TRY_CAST(source_trust AS INTEGER), 80) AS source_trust,
+            COALESCE(TRY_CAST(opportunity_score AS INTEGER), COALESCE(TRY_CAST(source_trust AS INTEGER), 75)) AS opportunity_score,
+            COALESCE(last_verified_utc, '') AS last_verified_utc,
+            COALESCE(ingested_at, '') AS ingested_at
+        FROM all_records
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY COALESCE(iso2, 'XX'), COALESCE(simhash64, dedup_key)
+            ORDER BY COALESCE(opportunity_score, source_trust, 0) DESC
+        ) = 1
+        """
+    )
+
+    live_pq = LAKEHOUSE_DIR / "live_opportunities.parquet"
+    graph_pq = LAKEHOUSE_DIR / "funder_and_award_graph.parquet"
+
+    con.execute(
+        f"""
+        COPY (
+            SELECT * FROM clean_records
+            WHERE category_l1 <> 'funder_graph'
+            ORDER BY opportunity_score DESC, source_trust DESC
+        ) TO '{live_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+    con.execute(
+        f"""
+        COPY (
+            SELECT * FROM clean_records
+            WHERE category_l1 = 'funder_graph'
+            ORDER BY source_trust DESC
+        ) TO '{graph_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+
+    hive_dir = LAKEHOUSE_DIR / "partitioned"
+    if hive_dir.exists():
+        shutil.rmtree(hive_dir)
+    con.execute(
+        f"""
+        COPY (
+            SELECT *, category_l1 AS part_category
+            FROM clean_records
+        ) TO '{hive_dir.as_posix()}' (FORMAT PARQUET, PARTITION_BY (part_category), COMPRESSION ZSTD)
+        """
+    )
+
+    def count_group(col: str) -> dict[str, int]:
+        rows = con.execute(
+            f"SELECT {col}, COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph' GROUP BY 1 ORDER BY 2 DESC"
+        ).fetchall()
+        return {str(k): int(v) for k, v in rows if k is not None}
+
+    map_counts = count_group("iso2")
+    facets = {
+        "by_category_l1": count_group("category_l1"),
+        "by_funding_type": count_group("funding_type"),
+        "by_delivery_mode": count_group("delivery_mode"),
+        "by_status": count_group("status"),
+        "by_source_provider": count_group("source_provider"),
+        "by_track": count_group("track"),
+    }
+
+    preview_cols = [
+        "id", "opportunity_name", "category_l1", "track", "fields_of_study",
+        "education_level", "country", "iso2", "delivery_mode", "funding_type",
+        "funding", "fee_usd", "ielts_req", "egypt_eligible", "zero_barrier_flag",
+        "deadline", "deadline_iso", "status", "official_url", "source_trust",
+        "opportunity_score", "source_provider", "ingested_at"
+    ]
+    preview_rows = con.execute(
+        f"""
+        SELECT {', '.join(preview_cols)}
+        FROM clean_records
+        WHERE category_l1 <> 'funder_graph' AND status <> 'expired'
+        ORDER BY opportunity_score DESC, source_trust DESC
+        LIMIT 1000
+        """
+    ).fetchall()
+    preview_json = [dict(zip(preview_cols, row)) for row in preview_rows]
+
+    new_today_rows = con.execute(
+        f"""
+        SELECT {', '.join('c.' + col for col in preview_cols)}
+        FROM clean_records c
+        LEFT JOIN prev_live_keys p ON c.dedup_key = p.dedup_key
+        WHERE p.dedup_key IS NULL
+          AND c.category_l1 <> 'funder_graph'
+          AND c.status <> 'expired'
+        ORDER BY c.opportunity_score DESC
+        LIMIT 500
+        """
+    ).fetchall()
+    new_today_json = [dict(zip(preview_cols, row)) for row in new_today_rows]
+
+    egypt_rows = con.execute(
+        f"""
+        SELECT {', '.join(preview_cols)}
+        FROM clean_records
+        WHERE category_l1 <> 'funder_graph'
+          AND status <> 'expired'
+          AND zero_barrier_flag = TRUE
+        ORDER BY opportunity_score DESC
+        LIMIT 500
+        """
+    ).fetchall()
+    egypt_json = [dict(zip(preview_cols, row)) for row in egypt_rows]
+
+    total_clean = int(con.execute("SELECT COUNT(*) FROM clean_records").fetchone()[0])
+    live_cnt = int(con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph'").fetchone()[0])
+    graph_cnt = total_clean - live_cnt
+    egypt_cnt = int(
+        con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph' AND LOWER(egypt_eligible) = 'yes'").fetchone()[0]
+    )
+    zero_barrier_cnt = int(
+        con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph' AND zero_barrier_flag = TRUE").fetchone()[0]
+    )
+
+    owner, repo_name = REPO.split("/", 1)
+    pages_base = f"https://{owner}.github.io/{repo_name}/data"
+    stats = {
+        "engine_version": "v6.0-sovereign-30col-lakehouse",
+        "schema_columns": 32,
+        "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "total_unique_records": total_clean,
+        "live_opportunities_count": live_cnt,
+        "funder_and_award_graph_count": graph_cnt,
+        "egypt_eligible_count": egypt_cnt,
+        "zero_barrier_egypt_count": zero_barrier_cnt,
+        "new_discovered_this_run": len(new_today_json),
+        "countries_covered": len(map_counts),
+        "by_track": facets["by_track"],
+        "by_category_l1": facets["by_category_l1"],
+        "parquet_urls": {
+            "live_opportunities": f"https://github.com/{REPO}/releases/download/{RELEASE_TAG}/live_opportunities.parquet",
+            "funder_and_award_graph": f"https://github.com/{REPO}/releases/download/{RELEASE_TAG}/funder_and_award_graph.parquet",
+        },
+        "json_feeds": {
+            "stats": f"{pages_base}/stats.json",
+            "facets": f"{pages_base}/facets.json",
+            "new_today": f"{pages_base}/new_today.json",
+            "egypt_top_feed": f"{pages_base}/egypt_top_feed.json",
+            "preview_opportunities": f"{pages_base}/preview_opportunities.json",
+            "map_counts": f"{pages_base}/map_counts.json",
+        },
+    }
+
+    for folder in (OUT_DIR, DOCS_DATA_DIR):
+        (folder / "map_counts.json").write_text(json.dumps(map_counts, indent=2), encoding="utf-8")
+        (folder / "stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
+        (folder / "facets.json").write_text(json.dumps(facets, indent=2), encoding="utf-8")
+        (folder / "preview_opportunities.json").write_text(json.dumps(preview_json, ensure_ascii=False), encoding="utf-8")
+        (folder / "new_today.json").write_text(json.dumps(new_today_json, ensure_ascii=False), encoding="utf-8")
+        (folder / "egypt_top_feed.json").write_text(json.dumps(egypt_json, ensure_ascii=False), encoding="utf-8")
+
+    print(f"[layer3-v6] Sovereign Lakehouse Ready: total={total_clean:,}, live={live_cnt:,}, graph={graph_cnt:,}, zero_barrier={zero_barrier_cnt:,}, new_today={len(new_today_json):,}")
+
+
+if __name__ == "__main__":
+    build_lakehouse()
