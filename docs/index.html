@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Global Opportunities Wikipedia — Planetary Lakehouse</title>
+  <title>Global Opportunities Wikipedia v6 — Planetary Lakehouse</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
@@ -12,24 +12,26 @@
     .glass { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.14); }
     .country-path { transition: fill 0.18s ease, stroke 0.18s ease; cursor: pointer; }
     .country-path:hover { stroke: #38bdf8; stroke-width: 1.2px; }
+    .tab-btn { transition: all 0.15s ease; }
+    .tab-btn.active { background: rgba(14, 165, 233, 0.2); color: #38bdf8; border-color: rgba(56, 189, 248, 0.5); }
   </style>
 </head>
 <body class="min-h-screen antialiased">
-  <header class="border-b border-slate-800/80 bg-slate-950/80 sticky top-0 z-30 backdrop-blur">
-    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+  <header class="border-b border-slate-800/80 bg-slate-950/85 sticky top-0 z-30 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-wrap items-center justify-between gap-4">
       <div>
         <h1 class="text-xl md:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
           <span class="inline-block w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></span>
-          Global Opportunities Wikipedia
+          Global Opportunities Wikipedia <span class="text-xs font-semibold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">v6</span>
         </h1>
-        <p class="text-xs text-slate-400">Planetary 4-Layer Open-Data Lakehouse · DuckDB-WASM + Parquet · $0/mo Automated 24x7</p>
+        <p class="text-xs text-slate-400">Planetary 4-Layer Open-Data Lakehouse · 32-Column Canonical Schema · DuckDB-WASM + Parquet · $0/mo</p>
       </div>
-      <div class="flex items-center gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
         <span id="engineBadge" class="px-3 py-1.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 font-medium">
-          Loading Snapshot...
+          Loading v6 Snapshot...
         </span>
-        <a href="https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/tag/latest-planetary-v4"
-           target="_blank"
+        <a href="https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/tag/latest-planetary-v6"
+           target="_blank" rel="noopener"
            class="px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 transition">
           Download Parquet ↓
         </a>
@@ -37,11 +39,11 @@
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-5">
     <!-- KPI Row -->
-    <section class="grid grid-cols-2 md:grid-cols-5 gap-3">
+    <section class="grid grid-cols-2 md:grid-cols-6 gap-3">
       <div class="glass rounded-xl p-4">
-        <div class="text-xs text-slate-400">Total Indexed Records</div>
+        <div class="text-xs text-slate-400">Total Unique Records</div>
         <div id="kpiTotal" class="text-2xl font-bold text-white mt-1">—</div>
       </div>
       <div class="glass rounded-xl p-4">
@@ -49,14 +51,18 @@
         <div id="kpiLive" class="text-2xl font-bold text-emerald-400 mt-1">—</div>
       </div>
       <div class="glass rounded-xl p-4">
-        <div class="text-xs text-slate-400">Funder & Research Graph</div>
+        <div class="text-xs text-slate-400">Funder & Award Graph</div>
         <div id="kpiGraph" class="text-2xl font-bold text-indigo-400 mt-1">—</div>
       </div>
       <div class="glass rounded-xl p-4">
         <div class="text-xs text-slate-400">Egypt Eligible</div>
         <div id="kpiEgypt" class="text-2xl font-bold text-amber-400 mt-1">—</div>
       </div>
-      <div class="glass rounded-xl p-4 col-span-2 md:col-span-1">
+      <div class="glass rounded-xl p-4">
+        <div class="text-xs text-slate-400">Zero-Barrier Egypt</div>
+        <div id="kpiZeroBarrier" class="text-2xl font-bold text-teal-400 mt-1">—</div>
+      </div>
+      <div class="glass rounded-xl p-4">
         <div class="text-xs text-slate-400">Countries / ISO2</div>
         <div id="kpiCountries" class="text-2xl font-bold text-sky-400 mt-1">—</div>
       </div>
@@ -76,36 +82,79 @@
           </button>
         </div>
       </div>
-      <div id="worldMapContainer" class="w-full overflow-hidden rounded-xl bg-slate-950/70 border border-slate-800/70" style="height: 340px;"></div>
+      <div id="worldMapContainer" class="w-full overflow-hidden rounded-xl bg-slate-950/70 border border-slate-800/70" style="height: 320px;"></div>
+    </section>
+
+    <!-- Category L1 Tabs -->
+    <section class="glass rounded-2xl p-3">
+      <div id="categoryTabs" class="flex flex-wrap gap-2 text-xs">
+        <button data-cat="" class="tab-btn active px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/70 text-slate-200 font-medium">
+          All Categories
+        </button>
+      </div>
     </section>
 
     <!-- Search & Multi-Facet Filter Bar -->
     <section class="glass rounded-2xl p-4 space-y-3">
       <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
-        <input id="searchInput" type="text" placeholder="Search scholarships, internships, grants, nursing, AI, climate, country..."
-               class="md:col-span-5 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-400" />
-        <select id="trackFilter" class="md:col-span-3 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-slate-200">
-          <option value="">All Tracks</option>
+        <input id="searchInput" type="text" placeholder="Search scholarships, fellowships, grants, jobs, nursing, AI, country..."
+               class="md:col-span-4 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-400" />
+        <select id="fundingTypeFilter" class="md:col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          <option value="">All Funding Types</option>
         </select>
-        <input id="isoFilter" type="text" maxlength="2" placeholder="ISO2 (e.g. DE, US, EG)"
-               class="md:col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white uppercase" />
+        <select id="educationFilter" class="md:col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          <option value="">All Education Levels</option>
+          <option value="high_school">High School</option>
+          <option value="undergraduate">Undergraduate</option>
+          <option value="bachelor">Bachelor</option>
+          <option value="master">Master</option>
+          <option value="phd">PhD</option>
+          <option value="postdoc">Postdoc</option>
+          <option value="professional">Professional</option>
+          <option value="open_any">Open / Any</option>
+        </select>
+        <select id="fieldFilter" class="md:col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          <option value="">All Fields of Study</option>
+        </select>
         <button id="loadParquetBtn" class="md:col-span-2 px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
           Query Full Parquet ⚡
         </button>
       </div>
-      <div class="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <select id="deliveryFilter" class="md:col-span-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          <option value="">All Delivery Modes</option>
+        </select>
+        <select id="statusFilter" class="md:col-span-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          <option value="">All Statuses</option>
+        </select>
+        <select id="trackFilter" class="md:col-span-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          <option value="">All Tracks</option>
+        </select>
+        <input id="isoFilter" type="text" maxlength="2" placeholder="ISO2 (e.g. DE, US, EG)"
+               class="md:col-span-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white uppercase" />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4 text-xs text-slate-300 pt-1">
+        <label class="inline-flex items-center gap-2 cursor-pointer px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-medium">
+          <input id="zeroBarrierOnly" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-emerald-500" />
+          Zero-Barrier ($0 + No IELTS + Egypt)
+        </label>
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input id="egyptOnly" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-emerald-500" />
           Egypt Eligible Only
         </label>
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input id="freeOnly" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-emerald-500" />
-          $0 Application Fee Only
+          $0 Fee Only
         </label>
         <label class="inline-flex items-center gap-2 cursor-pointer">
           <input id="noIeltsOnly" type="checkbox" class="rounded bg-slate-800 border-slate-600 text-emerald-500" />
           No Mandatory IELTS
         </label>
+        <button id="resetFiltersBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+          Reset Filters
+        </button>
         <span id="resultCount" class="ml-auto text-slate-400">Showing 0 results</span>
       </div>
     </section>
@@ -117,12 +166,12 @@
           <thead class="bg-slate-900/90 text-slate-400 uppercase tracking-wider border-b border-slate-800">
             <tr>
               <th class="px-4 py-3">Opportunity</th>
-              <th class="px-3 py-3">Country</th>
-              <th class="px-3 py-3">Track</th>
-              <th class="px-3 py-3">Funding</th>
-              <th class="px-3 py-3">Fee</th>
-              <th class="px-3 py-3">Deadline</th>
-              <th class="px-3 py-3">Trust</th>
+              <th class="px-3 py-3">Category / Field</th>
+              <th class="px-3 py-3">Country / Mode</th>
+              <th class="px-3 py-3">Funding & Fee</th>
+              <th class="px-3 py-3">Eligibility</th>
+              <th class="px-3 py-3">Deadline / Status</th>
+              <th class="px-3 py-3">Score</th>
               <th class="px-3 py-3 text-right">Portal</th>
             </tr>
           </thead>
@@ -130,23 +179,140 @@
         </table>
       </div>
     </section>
+
+    <!-- Headless Data API Endpoints Panel -->
+    <section class="glass rounded-2xl p-4 md:p-5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Headless Data API Endpoints ($0/mo CDN)</h2>
+          <p class="text-xs text-slate-400">Direct JSON & Apache Parquet endpoints for bots, dashboards, DuckDB, and AI pipelines</p>
+        </div>
+      </div>
+      <div id="apiEndpointsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs"></div>
+    </section>
   </main>
 
   <script type="module">
+    const CATEGORY_LABELS = {
+      scholarships: "Scholarships",
+      fellowships_exchanges: "Fellowships",
+      grants_funding: "Grants",
+      jobs_internships: "Jobs/Internships",
+      hackathons_competitions: "Hackathons",
+      volunteering_humanitarian: "Volunteering",
+      courses_training: "Courses",
+      research_clinical: "Research/Clinical",
+    };
+
+    const STATUS_ORDER = ["closing_7d", "closing_30d", "open", "rolling", "expired"];
+
+    const API_ENDPOINTS = [
+      { label: "stats.json", desc: "Global KPIs & live counts", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/stats.json" },
+      { label: "facets.json", desc: "v6 multi-facet taxonomy counts", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/facets.json" },
+      { label: "new_today.json", desc: "Latest incremental discoveries", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/new_today.json" },
+      { label: "egypt_top_feed.json", desc: "Zero-barrier Egypt top feed", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/egypt_top_feed.json" },
+      { label: "live_opportunities.parquet", desc: "Full 32-column Apache Parquet", url: "https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/download/latest-planetary-v6/live_opportunities.parquet" },
+    ];
+
     let allRows = [];
     let mapCounts = {};
+    let facets = {};
     let selectedIso2 = "";
+    let selectedCategory = "";
 
     const fmt = (n) => Number(n || 0).toLocaleString();
+    const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+    function renderApiPanel() {
+      const grid = document.getElementById("apiEndpointsGrid");
+      grid.innerHTML = API_ENDPOINTS.map((ep, idx) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+          <div class="min-w-0">
+            <div class="font-semibold text-sky-300">${esc(ep.label)} <span class="text-slate-500 font-normal">· ${esc(ep.desc)}</span></div>
+            <div class="text-[11px] text-slate-400 truncate">${esc(ep.url)}</div>
+          </div>
+          <button data-copy-idx="${idx}" class="copy-api-btn shrink-0 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">
+            Copy
+          </button>
+        </div>
+      `).join("");
+
+      grid.querySelectorAll(".copy-api-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const ep = API_ENDPOINTS[Number(btn.dataset.copyIdx)];
+          try {
+            await navigator.clipboard.writeText(ep.url);
+            btn.textContent = "Copied ✓";
+            setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+          } catch {
+            btn.textContent = "Failed";
+          }
+        });
+      });
+    }
+
+    function populateSelect(id, countsObj, preferredOrder = null) {
+      const sel = document.getElementById(id);
+      const currentVal = sel.value;
+      while (sel.options.length > 1) sel.remove(1);
+      const keys = preferredOrder
+        ? preferredOrder.filter((k) => countsObj[k] !== undefined).concat(Object.keys(countsObj).filter((k) => !preferredOrder.includes(k)))
+        : Object.keys(countsObj).sort((a, b) => (countsObj[b] || 0) - (countsObj[a] || 0));
+      for (const k of keys) {
+        const opt = document.createElement("option");
+        opt.value = k;
+        opt.textContent = `${k} (${fmt(countsObj[k])})`;
+        sel.appendChild(opt);
+      }
+      if (currentVal) sel.value = currentVal;
+    }
+
+    function buildCategoryTabs(byCat) {
+      const container = document.getElementById("categoryTabs");
+      const allCount = Object.values(byCat || {}).reduce((a, b) => a + Number(b || 0), 0);
+      const firstBtn = container.querySelector('[data-cat=""]');
+      firstBtn.textContent = `All Categories (${fmt(allCount)})`;
+
+      Object.entries(CATEGORY_LABELS).forEach(([key, label]) => {
+        const cnt = (byCat || {})[key] || 0;
+        const btn = document.createElement("button");
+        btn.dataset.cat = key;
+        btn.className = "tab-btn px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/70 text-slate-300 hover:text-white font-medium";
+        btn.textContent = `${label} (${fmt(cnt)})`;
+        container.appendChild(btn);
+      });
+
+      container.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedCategory = btn.dataset.cat || "";
+          container.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderTable();
+        });
+      });
+    }
+
+    function populateFieldsFromRows(rows) {
+      const fieldCounts = {};
+      rows.forEach((r) => {
+        String(r.fields_of_study || "all_fields").split(",").map((s) => s.trim()).filter(Boolean).forEach((f) => {
+          fieldCounts[f] = (fieldCounts[f] || 0) + 1;
+        });
+      });
+      populateSelect("fieldFilter", fieldCounts);
+    }
 
     async function init() {
+      renderApiPanel();
       try {
-        const [statsRes, mapRes, prevRes] = await Promise.all([
+        const [statsRes, facetsRes, mapRes, prevRes] = await Promise.all([
           fetch("./data/stats.json"),
+          fetch("./data/facets.json"),
           fetch("./data/map_counts.json"),
           fetch("./data/preview_opportunities.json"),
         ]);
         const stats = await statsRes.json();
+        facets = await facetsRes.json();
         mapCounts = await mapRes.json();
         allRows = await prevRes.json();
 
@@ -154,42 +320,64 @@
         document.getElementById("kpiLive").textContent = fmt(stats.live_opportunities_count);
         document.getElementById("kpiGraph").textContent = fmt(stats.funder_and_award_graph_count);
         document.getElementById("kpiEgypt").textContent = fmt(stats.egypt_eligible_count);
+        document.getElementById("kpiZeroBarrier").textContent = fmt(stats.zero_barrier_egypt_count);
         document.getElementById("kpiCountries").textContent = fmt(stats.countries_covered || Object.keys(mapCounts).length);
 
-        const trackSelect = document.getElementById("trackFilter");
-        const tracks = Object.keys(stats.by_track || {}).sort();
-        for (const t of tracks) {
-          const opt = document.createElement("option");
-          opt.value = t;
-          opt.textContent = `${t} (${fmt(stats.by_track[t])})`;
-          trackSelect.appendChild(opt);
-        }
+        buildCategoryTabs(facets.by_category_l1 || stats.by_category_l1 || {});
+        populateSelect("fundingTypeFilter", facets.by_funding_type || {});
+        populateSelect("deliveryFilter", facets.by_delivery_mode || {});
+        populateSelect("statusFilter", facets.by_status || {}, STATUS_ORDER);
+        populateSelect("trackFilter", facets.by_track || stats.by_track || {});
+        populateFieldsFromRows(allRows);
 
-        document.getElementById("engineBadge").textContent = `Instant Index Ready (${fmt(allRows.length)} loaded)`;
+        document.getElementById("engineBadge").textContent = `v6 Index Ready (${fmt(allRows.length)} loaded)`;
         renderTable();
         await renderWorldMap();
       } catch (err) {
-        document.getElementById("engineBadge").textContent = "Waiting for first Actions run";
+        document.getElementById("engineBadge").textContent = "Waiting for v6 data snapshot";
         console.error(err);
       }
     }
 
+    function statusBadge(st) {
+      const s = String(st || "rolling").toLowerCase();
+      if (s === "closing_7d") return `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">closing_7d</span>`;
+      if (s === "closing_30d") return `<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">closing_30d</span>`;
+      if (s === "open") return `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">open</span>`;
+      if (s === "expired") return `<span class="px-2 py-0.5 rounded bg-slate-700/50 text-slate-400">expired</span>`;
+      return `<span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300">rolling</span>`;
+    }
+
     function renderTable() {
       const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const fundingType = document.getElementById("fundingTypeFilter").value;
+      const edu = document.getElementById("educationFilter").value.toLowerCase();
+      const field = document.getElementById("fieldFilter").value.toLowerCase();
+      const delivery = document.getElementById("deliveryFilter").value;
+      const statusVal = document.getElementById("statusFilter").value;
       const track = document.getElementById("trackFilter").value;
       const iso = (document.getElementById("isoFilter").value || selectedIso2).trim().toUpperCase();
+
+      const zeroBarrier = document.getElementById("zeroBarrierOnly").checked;
       const egyptOnly = document.getElementById("egyptOnly").checked;
       const freeOnly = document.getElementById("freeOnly").checked;
       const noIelts = document.getElementById("noIeltsOnly").checked;
 
       const filtered = allRows.filter((r) => {
+        if (selectedCategory && r.category_l1 !== selectedCategory) return false;
+        if (fundingType && r.funding_type !== fundingType) return false;
+        if (edu && !String(r.education_level || "").toLowerCase().includes(edu)) return false;
+        if (field && !String(r.fields_of_study || "").toLowerCase().includes(field)) return false;
+        if (delivery && r.delivery_mode !== delivery) return false;
+        if (statusVal && r.status !== statusVal) return false;
         if (track && r.track !== track) return false;
         if (iso && (r.iso2 || "").toUpperCase() !== iso) return false;
+        if (zeroBarrier && !r.zero_barrier_flag) return false;
         if (egyptOnly && String(r.egypt_eligible || "").toLowerCase() !== "yes") return false;
         if (freeOnly && Number(r.fee_usd || 0) > 0) return false;
         if (noIelts && String(r.ielts_req || "").toLowerCase().startsWith("yes")) return false;
         if (q) {
-          const hay = `${r.opportunity_name || ""} ${r.country || ""} ${r.track || ""} ${r.funding || ""}`.toLowerCase();
+          const hay = `${r.opportunity_name || ""} ${r.country || ""} ${r.category_l1 || ""} ${r.track || ""} ${r.fields_of_study || ""} ${r.funding || ""} ${r.source_provider || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -199,15 +387,37 @@
       const tbody = document.getElementById("resultsBody");
       tbody.innerHTML = filtered.slice(0, 200).map((r) => `
         <tr class="hover:bg-slate-800/40 transition">
-          <td class="px-4 py-3 font-medium text-white max-w-sm truncate" title="${(r.opportunity_name || "").replace(/"/g, "&quot;")}">${r.opportunity_name || "Untitled"}</td>
-          <td class="px-3 py-3 text-slate-300">${r.country || "Global"} <span class="text-slate-500">(${r.iso2 || "XX"})</span></td>
-          <td class="px-3 py-3"><span class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300">${r.track || "other"}</span></td>
-          <td class="px-3 py-3 text-slate-300 max-w-xs truncate">${r.funding || "Varies"}</td>
-          <td class="px-3 py-3 text-emerald-400 font-semibold">$${Number(r.fee_usd || 0)}</td>
-          <td class="px-3 py-3 text-slate-300">${r.deadline || "Rolling"}</td>
-          <td class="px-3 py-3 text-amber-300">${r.source_trust || 80}</td>
+          <td class="px-4 py-3 max-w-sm">
+            <div class="font-medium text-white truncate" title="${esc(r.opportunity_name || "Untitled")}">${esc(r.opportunity_name || "Untitled")}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(r.source_provider || "global")} · ${esc(r.track || "other")}</div>
+          </td>
+          <td class="px-3 py-3">
+            <span class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300">${esc(CATEGORY_LABELS[r.category_l1] || r.category_l1 || "other")}</span>
+            <div class="text-[11px] text-slate-400 mt-1 truncate max-w-[140px]">${esc(r.fields_of_study || "all_fields")}</div>
+          </td>
+          <td class="px-3 py-3 text-slate-300">
+            <div>${esc(r.country || "Global")} <span class="text-slate-500">(${esc(r.iso2 || "XX")})</span></div>
+            <div class="text-[11px] text-indigo-300 mt-0.5">${esc(r.delivery_mode || "in_person")}</div>
+          </td>
+          <td class="px-3 py-3">
+            <div class="text-slate-200 max-w-[160px] truncate" title="${esc(r.funding || "Varies")}">${esc(r.funding || "Varies")}</div>
+            <div class="text-[11px] mt-0.5"><span class="text-emerald-400 font-semibold">$${Number(r.fee_usd || 0)} fee</span> · <span class="text-slate-400">${esc(r.funding_type || "varies")}</span></div>
+          </td>
+          <td class="px-3 py-3 text-[11px]">
+            <div class="text-slate-300">${esc(r.education_level || "open_any")}</div>
+            <div class="mt-0.5">
+              EG: <span class="${String(r.egypt_eligible || "").toLowerCase() === "yes" ? "text-emerald-400 font-semibold" : "text-slate-400"}">${esc(r.egypt_eligible || "Verify")}</span>
+              · IELTS: <span class="text-slate-300">${esc(r.ielts_req || "Varies")}</span>
+            </div>
+            ${r.zero_barrier_flag ? `<span class="inline-block mt-1 px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-300 border border-teal-500/30">Zero-Barrier ✓</span>` : ""}
+          </td>
+          <td class="px-3 py-3">
+            <div class="text-slate-300">${esc(r.deadline || "Rolling")}</div>
+            <div class="mt-1">${statusBadge(r.status)}</div>
+          </td>
+          <td class="px-3 py-3 text-amber-300 font-semibold">${Number(r.opportunity_score || r.source_trust || 80)}</td>
           <td class="px-3 py-3 text-right">
-            <a href="${r.official_url}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 font-medium">Open ↗</a>
+            <a href="${esc(r.official_url)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 font-medium">Open ↗</a>
           </td>
         </tr>
       `).join("");
@@ -216,7 +426,7 @@
     async function renderWorldMap() {
       const container = document.getElementById("worldMapContainer");
       const width = container.clientWidth || 960;
-      const height = 340;
+      const height = 320;
       const svg = d3.select(container).append("svg").attr("viewBox", `0 0 ${width} ${height}`).attr("class", "w-full h-full");
       const world = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
       const countries = topojson.feature(world, world.objects.countries);
@@ -254,7 +464,7 @@
         });
     }
 
-    // DuckDB-WASM Full Parquet On-Demand Loader (Queries GitHub Releases / Hugging Face Parquet in-browser!)
+    // DuckDB-WASM Full Parquet On-Demand Loader (v6 32-column schema)
     document.getElementById("loadParquetBtn").addEventListener("click", async () => {
       const btn = document.getElementById("loadParquetBtn");
       btn.textContent = "Booting DuckDB-WASM...";
@@ -266,26 +476,72 @@
         const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(), worker);
         await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
         const conn = await db.connect();
-        const parquetUrl = "https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/download/latest-planetary-v4/live_opportunities.parquet";
-        const res = await conn.query(`SELECT id, opportunity_name, country, iso2, region, track, funding, ielts_req, fee_usd, egypt_eligible, deadline, official_url, source_trust FROM read_parquet('${parquetUrl}') LIMIT 25000`);
+        const parquetUrl = "https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/download/latest-planetary-v6/live_opportunities.parquet";
+        const res = await conn.query(`
+          SELECT id, opportunity_name, category_l1, track, fields_of_study,
+                 education_level, country, iso2, delivery_mode, funding_type,
+                 funding, fee_usd, ielts_req, egypt_eligible, zero_barrier_flag,
+                 deadline, deadline_iso, status, official_url, source_trust,
+                 opportunity_score, source_provider
+          FROM read_parquet('${parquetUrl}')
+          LIMIT 25000
+        `);
         allRows = res.toArray().map((r) => r.toJSON());
+        populateFieldsFromRows(allRows);
         document.getElementById("engineBadge").textContent = `DuckDB-WASM Active (${fmt(allRows.length)} Parquet rows)`;
         btn.textContent = "Parquet Loaded ✓";
         renderTable();
       } catch (e) {
         btn.textContent = "Retry Parquet ⚡";
-        alert("DuckDB-WASM will load live_opportunities.parquet once the first v4 GitHub Release publishes.");
         console.error(e);
       }
     });
 
-    ["searchInput", "trackFilter", "isoFilter", "egyptOnly", "freeOnly", "noIeltsOnly"].forEach((id) => {
+    // Also load Egypt Top Feed automatically when Zero-Barrier checkbox is toggled if preview has fewer matches
+    document.getElementById("zeroBarrierOnly").addEventListener("change", async (e) => {
+      if (e.target.checked && allRows.length <= 1000) {
+        try {
+          const res = await fetch("./data/egypt_top_feed.json");
+          if (res.ok) {
+            const egRows = await res.json();
+            const seen = new Set(allRows.map((r) => r.id));
+            for (const r of egRows) {
+              if (!seen.has(r.id)) {
+                allRows.push(r);
+                seen.add(r.id);
+              }
+            }
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      renderTable();
+    });
+
+    ["searchInput", "fundingTypeFilter", "educationFilter", "fieldFilter", "deliveryFilter", "statusFilter", "trackFilter", "isoFilter", "egyptOnly", "freeOnly", "noIeltsOnly"].forEach((id) => {
       document.getElementById(id).addEventListener("input", renderTable);
       document.getElementById(id).addEventListener("change", renderTable);
     });
+
     document.getElementById("clearCountryBtn").addEventListener("click", () => {
       selectedIso2 = "";
       document.getElementById("isoFilter").value = "";
+      document.getElementById("clearCountryBtn").classList.add("hidden");
+      renderTable();
+    });
+
+    document.getElementById("resetFiltersBtn").addEventListener("click", () => {
+      selectedCategory = "";
+      selectedIso2 = "";
+      document.querySelectorAll("#categoryTabs .tab-btn").forEach((b) => b.classList.remove("active"));
+      document.querySelector('#categoryTabs .tab-btn[data-cat=""]').classList.add("active");
+      ["searchInput", "fundingTypeFilter", "educationFilter", "fieldFilter", "deliveryFilter", "statusFilter", "trackFilter", "isoFilter"].forEach((id) => {
+        document.getElementById(id).value = "";
+      });
+      ["zeroBarrierOnly", "egyptOnly", "freeOnly", "noIeltsOnly"].forEach((id) => {
+        document.getElementById(id).checked = false;
+      });
       document.getElementById("clearCountryBtn").classList.add("hidden");
       renderTable();
     });
