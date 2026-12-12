@@ -1,0 +1,159 @@
+name: Planetary 4-Layer Lakehouse + Live Web App (24x7 $0)
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  layer1_live_apis:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        connector:
+          - grants_gov
+          - reliefweb
+          - ukri_gtr
+          - arbeitnow
+          - simplify_jobs
+          - clinical_trials
+          - nih_reporter
+          - iati_datastore
+          - cordis_eu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run Live API Connector (${{ matrix.connector }})
+        env:
+          PYTHONPATH: .
+          GRANTS_GOV_MAX_ROWS: "5000"
+          CLINICALTRIALS_MAX_ROWS: "5000"
+          NIH_MAX_ROWS: "5000"
+          RELIEFWEB_MAX_ROWS: "2000"
+          UKRI_MAX_PAGES: "25"
+          ARBEITNOW_MAX_PAGES: "25"
+          RELIEFWEB_APPNAME: ${{ secrets.RELIEFWEB_APPNAME || 'youssef-global-opportunities-wiki' }}
+          IATI_SUBSCRIPTION_KEY: ${{ secrets.IATI_SUBSCRIPTION_KEY || '' }}
+        run: python connectors/${{ matrix.connector }}.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-${{ matrix.connector }}
+          path: data/raw/*.ndjson
+          retention-days: 2
+
+  layer1_bulk_dumps:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        script:
+          - grants_gov_xml_bulk
+          - openalex_funders_institutions
+          - nsf_awards_bulk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run Official Bulk Dump (${{ matrix.script }})
+        env:
+          PYTHONPATH: .
+          GRANTS_XML_MAX_ROWS: "50000"
+          OPENALEX_MAX_FUNDERS: "10000"
+          OPENALEX_MAX_INSTITUTIONS: "10000"
+          NSF_MAX_ROWS: "5000"
+        run: python layer1_bulk_dumps/${{ matrix.script }}.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bulk-${{ matrix.script }}
+          path: data/raw/*.ndjson
+          retention-days: 2
+
+  layer2_common_crawl_shards:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_id: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run Planetary Common Crawl Shard ${{ matrix.shard_id }}
+        env:
+          PYTHONPATH: .
+          SHARD_ID: ${{ matrix.shard_id }}
+          TOTAL_SHARDS: "5"
+          CC_MAX_WARC_FETCHES: "60"
+        run: python layer2_planetary_crawler/common_crawl_cdx_harvester.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cc-shard-${{ matrix.shard_id }}
+          path: data/raw/*.ndjson
+          retention-days: 2
+
+  layer3_and_4_merge_publish:
+    needs: [layer1_live_apis, layer1_bulk_dumps, layer2_common_crawl_shards]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: data/raw
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Build DuckDB Planetary Lakehouse + Web App JSON Feeds
+        env:
+          PYTHONPATH: .
+        run: python layer3_lakehouse/build_planetary_lakehouse.py
+      - name: Publish Parquet Lakehouse to Hugging Face Datasets ($0 Unlimited)
+        env:
+          PYTHONPATH: .
+          HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: python layer3_lakehouse/publish_to_huggingface.py
+      - name: Publish Latest Parquet Snapshot to GitHub Releases ($0 CDN)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-planetary-v4
+          name: Latest Planetary 4-Layer Parquet Snapshot (v4)
+          files: |
+            data/lakehouse/live_opportunities.parquet
+            data/lakehouse/funder_and_award_graph.parquet
+            data/out/map_counts.json
+            data/out/stats.json
+      - name: Upload Live Web App (docs/) for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy_live_site:
+    needs: layer3_and_4_merge_publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Global Opportunities Wikipedia to GitHub Pages ($0)
+        id: deployment
+        uses: actions/deploy-pages@v4
