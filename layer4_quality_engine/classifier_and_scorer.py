@@ -198,6 +198,24 @@ def classify_track(title: str, description: str = "", existing_track: str = "") 
     return existing_track or "general_opportunity"
 
 
+CLINICAL_URL_OR_PROVIDER_RE = re.compile(r"(clinicaltrials\.gov|\bnct0\d{5,})", re.I)
+CLINICAL_STUDY_TITLE_RE = re.compile(
+    r"(?:\b(randomized\s+(?:controlled\s+)?trial|phase\s+(?:i{1,3}|iv|[1-4])(?:\s*/\s*(?:i{1,3}|iv|[1-4]))?|clinical\s+trial|placebo|cohort\s+study|double[- ]blind)\b"
+    r"|^(?:evaluation\s+of|comparing(?:\s+of)?|comparison\s+of|efficacy\s+of|safety\s+of|effect\s+of)\b)",
+    re.I,
+)
+EXPLICIT_AWARD_RE = re.compile(r"\b(fellowship|fellowships|scholarship|scholarships|bursary|tuition waiver|grant funding award)\b", re.I)
+MILITARY_DOMESTIC_RE = re.compile(
+    r"\b(naval medical research|naval research|department of defense|u\.?s\.?\s+army|army research|air force research|darpa|\bdod\b|"
+    r"us citizens only|u\.?s\.?\s+citizens only|citizens of the united states only|for u\.?s\.?\s+nationals only|"
+    r"domestic applicants only|u\.?s\.?\s+residents only|federal defense contract)\b",
+    re.I,
+)
+DOMESTIC_ONLY_TEXT_RE = re.compile(
+    r"\b(?:only|restricted to|limited to)\s+(?:u\.?s\.?|american|canadian|uk|british|eu|domestic)\s+(?:citizens|residents|nationals|entities)\b",
+    re.I,
+)
+
 SCHOLARSHIP_TITLE_RE = re.compile(r"\b(scholarship|scholarships|bursary|tuition waiver|undergraduate|master|doctoral|phd funding)\b", re.I)
 FELLOWSHIP_TITLE_RE = re.compile(r"\b(fellowship|fellowships|exchange|erasmus|summer school|residency|visiting)\b", re.I)
 COURSE_TITLE_RE = re.compile(r"\b(course|courses|mooc|opencourseware|bootcamp|certification|training|academy)\b", re.I)
@@ -205,10 +223,97 @@ VOLUNTEER_TITLE_RE = re.compile(r"\b(volunteer|volunteering|solidarity corps|civ
 HACKATHON_TITLE_RE = re.compile(r"\b(hackathon|hackathons|olympiad|challenge|prize competition)\b", re.I)
 
 
-def classify_category_l1(track: str, title: str = "", description: str = "") -> str:
+def is_clinical_trial_record(
+    title: str,
+    description: str = "",
+    url: str = "",
+    source_provider: str = "",
+    track: str = "",
+) -> bool:
+    """Strictly detect ClinicalTrials / interventional study listings for quarantine."""
+    if (source_provider or "").lower() == "clinical_trials":
+        return True
+    if (track or "").lower() in ("clinical_trial", "clinical_research_graph"):
+        return True
+    blob = f"{title or ''} {description or ''} {url or ''}"
+    if CLINICAL_URL_OR_PROVIDER_RE.search(blob):
+        return True
+    if CLINICAL_STUDY_TITLE_RE.search(f"{title or ''} {description or ''}") and not EXPLICIT_AWARD_RE.search(title or ""):
+        return True
+    return False
+
+
+def is_restricted_domestic(
+    title: str,
+    description: str = "",
+    country: str = "",
+    url: str = "",
+    source_provider: str = "",
+    eligible_nationalities: str = "",
+) -> bool:
+    """Detect US military/DoD contracts and strictly domestic-citizen grants."""
+    blob = f"{title or ''} {description or ''}"
+    if MILITARY_DOMESTIC_RE.search(blob):
+        return True
+    low = blob.lower()
+    if DOMESTIC_ONLY_TEXT_RE.search(blob) and "egypt" not in low and "all nationalities" not in low and "international" not in low:
+        return True
+    nat = (eligible_nationalities or "").upper()
+    if nat == "US" and "ALL" not in nat:
+        return True
+    return False
+
+
+def classify_opportunity_type(cat_l1: str, is_clinical: bool = False, restricted_dom: bool = False) -> str:
+    if is_clinical:
+        return "clinical_trial"
+    if restricted_dom and cat_l1 == "grants_funding":
+        return "domestic_grant"
+    return {
+        "scholarships": "scholarship",
+        "fellowships_exchanges": "fellowship",
+        "courses_training": "course",
+        "hackathons_competitions": "hackathon",
+        "volunteering_humanitarian": "volunteering",
+        "jobs_internships": "job_internship",
+        "research_clinical": "clinical_research",
+        "funder_graph": "funder_graph",
+    }.get(cat_l1, "grant")
+
+
+def normalize_egypt_eligible(
+    raw_egypt: str,
+    restricted_dom: bool,
+    eligible_nationalities: str,
+    iso2: str,
+    blob: str,
+) -> str:
+    if restricted_dom:
+        return "No"
+    raw = (raw_egypt or "").strip().lower()
+    low = (blob or "").lower()
+    if raw == "no" or (DOMESTIC_ONLY_TEXT_RE.search(blob or "") and "egypt" not in low and "all nationalities" not in low):
+        return "No"
+    if raw == "yes" or (iso2 or "").upper() == "EG":
+        return "Yes"
+    nat_tokens = {t.strip().upper() for t in (eligible_nationalities or "").split("|") if t.strip()}
+    if nat_tokens & {"ALL", "EG", "MENA", "GLOBAL"}:
+        return "Yes"
+    if any(k in low for k in ("worldwide", "all nationalities", "open to all nationalities", "students from egypt", "egyptian")):
+        return "Yes"
+    return "Verify"
+
+
+def classify_category_l1(
+    track: str,
+    title: str = "",
+    description: str = "",
+    url: str = "",
+    source_provider: str = "",
+) -> str:
     if track in ("research_funder_graph", "funder_and_aid_graph", "funder_graph"):
         return "funder_graph"
-    if track in ("clinical_trial", "clinical_research_graph"):
+    if is_clinical_trial_record(title, description, url, source_provider, track):
         return "research_clinical"
 
     blob = f"{title or ''} {description or ''}"
@@ -333,7 +438,14 @@ def score_domain_trust(url: str, base_trust: int = 70) -> int:
     return base_trust
 
 
-def compute_opportunity_score(trust: int, funding_type: str, zero_barrier: bool, status: str) -> int:
+def compute_opportunity_score(
+    trust: int,
+    funding_type: str,
+    zero_barrier: bool,
+    status: str,
+    is_clinical: bool = False,
+    restricted_domestic: bool = False,
+) -> int:
     score = int(trust * 0.5)
     funding_bonus = {
         "fully_funded": 25,
@@ -345,7 +457,7 @@ def compute_opportunity_score(trust: int, funding_type: str, zero_barrier: bool,
         "varies": 5,
     }.get(funding_type, 5)
     score += funding_bonus
-    if zero_barrier:
+    if zero_barrier and not is_clinical and not restricted_domestic:
         score += 15
     if status in ("closing_7d", "closing_30d", "open"):
         score += 10
@@ -353,7 +465,12 @@ def compute_opportunity_score(trust: int, funding_type: str, zero_barrier: bool,
         score += 7
     elif status == "expired":
         score = max(10, score - 40)
-    return max(0, min(100, score))
+    score = max(0, min(100, score))
+    if is_clinical:
+        score = min(score, 65)
+    if restricted_domestic:
+        score = min(score, 70)
+    return score
 
 
 def enrich_record(rec: dict) -> dict:
@@ -365,27 +482,49 @@ def enrich_record(rec: dict) -> dict:
     rec["iso2"] = iso2
     region = (rec.get("region") or "Global").strip()
     blob = f"{title} {desc} {rec.get('funding', '')}"
+    src_provider = rec.get("source_provider") or infer_source_provider(rec.get("id", ""), url)
 
     track = classify_track(title, desc, rec.get("track", ""))
+    is_clinical = is_clinical_trial_record(title, desc, url, src_provider, track)
     explicit_cat = (rec.get("category_l1") or "").strip()
-    if rec.get("source_provider") == "elite_wikidata_seed" and explicit_cat in CATEGORY_L1_MAP.values():
+    if is_clinical:
+        cat_l1 = "research_clinical"
+        track = "clinical_trial"
+    elif src_provider == "elite_wikidata_seed" and explicit_cat in CATEGORY_L1_MAP.values():
         cat_l1 = explicit_cat
     else:
-        cat_l1 = classify_category_l1(track, title, desc)
+        cat_l1 = classify_category_l1(track, title, desc, url=url, source_provider=src_provider)
+
     funding_type = classify_funding_type(blob, rec.get("funding", ""))
     trust = score_domain_trust(url, int(rec.get("source_trust") or 75))
     fee_usd = float(rec.get("fee_usd") or 0.0)
-    egypt_ok = rec.get("egypt_eligible") or "Verify"
     ielts_req = rec.get("ielts_req") or "Varies"
-    zero_barrier = (fee_usd == 0.0) and (str(egypt_ok).lower() == "yes") and (not str(ielts_req).lower().startswith("yes"))
+    elig_nat = infer_eligible_nationalities(rec.get("egypt_eligible") or "Verify", iso2, region, blob)
+    restricted_dom = is_restricted_domestic(title, desc, country, url, src_provider, elig_nat)
+    egypt_ok = normalize_egypt_eligible(rec.get("egypt_eligible") or "Verify", restricted_dom, elig_nat, iso2, blob)
+    if restricted_dom:
+        elig_nat = "US" if iso2 == "US" else (iso2 if iso2 != "XX" else "DOMESTIC")
+    elif egypt_ok == "Yes" and "EG" not in elig_nat and "ALL" not in elig_nat:
+        elig_nat = f"{elig_nat}|EG" if elig_nat != "VERIFY" else "EG"
+
+    zero_barrier = (
+        (not is_clinical)
+        and (not restricted_dom)
+        and (fee_usd == 0.0)
+        and (egypt_ok.lower() == "yes")
+        and (not str(ielts_req).lower().startswith("yes"))
+    )
     dl_iso, days_left, status = parse_deadline_lifecycle(rec.get("deadline", ""))
 
-    rec["source_provider"] = rec.get("source_provider") or infer_source_provider(rec.get("id", ""), url)
+    rec["source_provider"] = src_provider
     rec["track"] = track
     rec["category_l1"] = cat_l1
+    rec["restricted_domestic"] = restricted_dom
+    rec["opportunity_type"] = classify_opportunity_type(cat_l1, is_clinical=is_clinical, restricted_dom=restricted_dom)
     rec["fields_of_study"] = classify_fields(blob)
     rec["education_level"] = classify_education(blob, cat_l1)
-    rec["eligible_nationalities"] = infer_eligible_nationalities(egypt_ok, iso2, region, blob)
+    rec["eligible_nationalities"] = elig_nat
+    rec["egypt_eligible"] = egypt_ok
     rec["funding_type"] = funding_type
     rec["fee_usd"] = fee_usd
     rec["zero_barrier_flag"] = zero_barrier
@@ -395,6 +534,13 @@ def enrich_record(rec: dict) -> dict:
     rec["status"] = status
     rec["funder_domain"] = extract_domain(url)
     rec["source_trust"] = trust
-    rec["opportunity_score"] = compute_opportunity_score(trust, funding_type, zero_barrier, status)
+    rec["opportunity_score"] = compute_opportunity_score(
+        trust,
+        funding_type,
+        zero_barrier,
+        status,
+        is_clinical=is_clinical,
+        restricted_domestic=restricted_dom,
+    )
     rec["simhash64"] = compute_simhash64(f"{title} {iso2} {cat_l1}")
     return rec

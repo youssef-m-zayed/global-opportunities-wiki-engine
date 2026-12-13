@@ -35,17 +35,17 @@ jobs:
       - name: 3. Run Deep 1-Hop HTML + PDF Crawler
         env:
           PYTHONPATH: .
-          DEEP_CRAWL_CONCURRENCY: "12"
+          DEEP_CRAWL_CONCURRENCY: "16"
           DEEP_CRAWL_TIMEOUT_SEC: "12"
-          DEEP_CRAWL_MAX_PROGRAMS: "100"
+          DEEP_CRAWL_MAX_PROGRAMS: "250"
         run: python layer2_deep_extractor/deep_crawler.py
       - name: 4. Run Stateful Hybrid Eligibility Queue (Regex + Gemini + Persistent Cache)
         env:
           PYTHONPATH: .
-          EXTRACTOR_CONCURRENCY: "12"
+          EXTRACTOR_CONCURRENCY: "16"
           EXTRACTOR_TIMEOUT_SEC: "12"
-          EXTRACTOR_QUEUE_BATCH: "100"
-          MAX_GEMINI_CALLS_PER_RUN: "14"
+          EXTRACTOR_QUEUE_BATCH: "300"
+          MAX_GEMINI_CALLS_PER_RUN: "45"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
           HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
@@ -66,14 +66,15 @@ jobs:
         env:
           PYTHONPATH: .
         run: python layer4_quality_engine/data_quality_monitor.py
-      - name: 8. Sync Stateful AI Queue & 250+ pgvector Embeddings to Supabase
+      - name: 8. Sync Stateful AI Queue & 1,200+ halfvec Embeddings to Supabase (v11)
         continue-on-error: true
         env:
           PYTHONPATH: .
           DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
-          EMBED_BATCH_LIMIT: "250"
-          UPSERT_OPP_LIMIT: "1000"
+          EMBED_BATCH_LIMIT: "1200"
+          ENTITIES_BATCH_LIMIT: "1600"
+          UPSERT_OPP_LIMIT: "1500"
         run: python layer4_quality_engine/embed_and_sync.py
       - name: 9. Persist v8/v9 Parquet, Snapshots & Caches to Hugging Face Datasets
         continue-on-error: true

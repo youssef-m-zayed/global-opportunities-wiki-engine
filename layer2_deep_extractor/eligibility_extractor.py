@@ -23,10 +23,10 @@ REPO = os.getenv("GITHUB_REPOSITORY", "youssef-m-zayed/global-opportunities-wiki
 HF_DATASET_REPO = os.getenv("HF_DATASET_REPO", "").strip()
 V9_RELEASE_TAG = os.getenv("V9_RELEASE_TAG", "latest-planetary-v9")
 
-CONCURRENCY = int(os.getenv("EXTRACTOR_CONCURRENCY", "12"))
+CONCURRENCY = int(os.getenv("EXTRACTOR_CONCURRENCY", "16"))
 TIMEOUT_SEC = int(os.getenv("EXTRACTOR_TIMEOUT_SEC", "12"))
 MAX_RECORDS = int(os.getenv("EXTRACTOR_MAX_RECORDS", "0"))
-QUEUE_BATCH = int(os.getenv("EXTRACTOR_QUEUE_BATCH", "100"))
+QUEUE_BATCH = int(os.getenv("EXTRACTOR_QUEUE_BATCH", "250"))
 
 DOC_PATTERNS = [
     ("transcript", ("academic transcript", "official transcript", "transcripts")),
@@ -392,7 +392,7 @@ async def _fetch_if_needed(session: aiohttp.ClientSession, sem: asyncio.Semaphor
                     return txt, hashlib.sha256(txt.encode("utf-8")).hexdigest()
         except Exception:
             pass
-    desc = item.get("description", "")
+    desc = f"{item.get('canonical_name', '')} {item.get('org_name', '')} {item.get('category_l1', '')} {item.get('description', '')}".strip()
     return desc, hashlib.sha256(desc.encode("utf-8")).hexdigest()
 
 
@@ -462,19 +462,21 @@ def run_extraction_pipeline(items: list[dict] | None = None, cache_path: Path = 
     cache_hits = 0
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_calls = 0
-    max_gemini_per_run = int(os.getenv("MAX_GEMINI_CALLS_PER_RUN", "14"))
+    max_gemini_per_run = int(os.getenv("MAX_GEMINI_CALLS_PER_RUN", "45"))
 
     for it, txt, sha in hydrated:
-        if sha in cache and (cache[sha].get("extraction_method") == "hybrid" or not gemini_key or gemini_calls >= max_gemini_per_run):
-            cached_rule = dict(cache[sha])
+        url = (it.get("target_url") or it.get("official_url") or "").strip()
+        title = it.get("canonical_name") or it.get("opportunity_name") or ""
+        slug = it.get("slug") or it.get("id", "").removeprefix("ELITE-").lower()
+        cache_key = f"{slug}::{sha}" if slug else sha
+        existing = cache.get(cache_key) or cache.get(sha)
+        if existing and existing.get("slug") == slug and (existing.get("extraction_method") == "hybrid" or not gemini_key or gemini_calls >= max_gemini_per_run):
+            cached_rule = dict(existing)
             cached_rule["cache_hit"] = True
             batch_rules.append(cached_rule)
             cache_hits += 1
             continue
 
-        url = (it.get("target_url") or it.get("official_url") or "").strip()
-        title = it.get("canonical_name") or it.get("opportunity_name") or ""
-        slug = it.get("slug") or it.get("id", "").removeprefix("ELITE-").lower()
         rule = extract_eligibility_from_text(txt, url=url, title=title, slug=slug, content_sha256=sha)
         if gemini_key and gemini_calls < max_gemini_per_run and len(txt) >= 120:
             rule = refine_with_gemini(rule, txt, api_key=gemini_key)
@@ -482,7 +484,7 @@ def run_extraction_pipeline(items: list[dict] | None = None, cache_path: Path = 
             time.sleep(0.5)
 
         rule["cache_hit"] = False
-        cache[sha] = rule
+        cache[cache_key] = rule
         batch_rules.append(rule)
 
     cache_path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")

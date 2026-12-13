@@ -42,6 +42,9 @@ def _to_pg_array(val) -> list[str]:
 
 def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_total: int = HOT_TIER_TARGET) -> list[tuple]:
     cats_sql = ", ".join(f"'{c}'" for c in PRIORITY_CATEGORIES)
+    cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_path.as_posix()}')").fetchall()}
+    rdom_expr = "COALESCE(TRY_CAST(restricted_domestic AS BOOLEAN), FALSE)" if "restricted_domestic" in cols else "FALSE"
+    otype_expr = "COALESCE(opportunity_type, 'grant')" if "opportunity_type" in cols else "'grant'"
     return con.execute(
         f"""
         WITH base AS (
@@ -53,6 +56,8 @@ def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_t
                 iso2, region, delivery_mode, deadline, TRY_CAST(deadline_iso AS DATE) AS deadline_iso,
                 TRY_CAST(days_to_deadline AS INTEGER) AS days_to_deadline, status,
                 official_url, funder_domain, source_trust, opportunity_score,
+                {rdom_expr} AS restricted_domestic,
+                {otype_expr} AS opportunity_type,
                 TRY_CAST(last_verified_utc AS TIMESTAMPTZ) AS last_verified_utc,
                 TRY_CAST(ingested_at AS TIMESTAMPTZ) AS ingested_at,
                 CASE
@@ -77,7 +82,8 @@ def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_t
             funding_type, funding, fee_usd, zero_barrier_flag, country,
             iso2, region, delivery_mode, deadline, deadline_iso,
             days_to_deadline, status, official_url, funder_domain,
-            source_trust, opportunity_score, last_verified_utc, ingested_at
+            source_trust, opportunity_score, restricted_domestic, opportunity_type,
+            last_verified_utc, ingested_at
         FROM (
             SELECT * FROM tier_all
             UNION ALL
@@ -260,9 +266,9 @@ def sync_to_postgres(
                     (
                         dkey, sim64, oid, prov, oname, cat_l1, trk, fos, appw, edu,
                         nat, eg, ielts, gpa, ftype, fund, fee, zb, cntry,
-                        iso2, reg, dmode, dl, dl_iso, d_left, st, ourl, fdom, trust, oscore, lv_utc, ing_at
+                        iso2, reg, dmode, dl, dl_iso, d_left, st, ourl, fdom, trust, oscore, rdom, otype, lv_utc, ing_at
                     ) = row
-                    chash = compute_content_hash((oname, cat_l1, egypt := eg, ielts, ftype, fund, fee, dl, dl_iso, st, ourl, oscore))
+                    chash = compute_content_hash((oname, cat_l1, egypt := eg, ielts, ftype, fund, fee, dl, dl_iso, st, ourl, oscore, bool(rdom), otype))
                     if existing_hashes.get(dkey) == chash:
                         stats["opportunities_unchanged_skipped"] += 1
                         continue
@@ -273,6 +279,8 @@ def sync_to_postgres(
                         "education_level": _to_pg_array(edu),
                         "fields_of_study": _to_pg_array(fos),
                         "delivery_mode": dmode,
+                        "restricted_domestic": bool(rdom),
+                        "opportunity_type": otype,
                     })
                     delta_params.append((
                         dkey, (sim64 or "0" * 16)[:16], oid, prov, oname, cat_l1, trk,
@@ -280,6 +288,7 @@ def sync_to_postgres(
                         _to_pg_array(nat) or ["VERIFY"], eg, ielts, gpa, ftype, fund, float(fee or 0.0),
                         bool(zb), cntry, (iso2 or "XX")[:2], reg, dmode, dl, dl_iso, d_left, st,
                         ourl, fdom, int(trust or 80), int(oscore or 50), chash, elig_json,
+                        bool(rdom), str(otype or "grant"),
                     ))
 
                 for i in range(0, len(delta_params), BATCH_SIZE):
@@ -298,12 +307,15 @@ def sync_to_postgres(
                             funding_type, funding, fee_usd, zero_barrier_flag, country,
                             iso2, region, delivery_mode, deadline, deadline_iso,
                             days_to_deadline, status, official_url, funder_domain,
-                            source_trust, opportunity_score, content_hash, eligibility_json
+                            source_trust, opportunity_score, content_hash, eligibility_json,
+                            restricted_domestic, opportunity_type
                         )
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
                         ON CONFLICT (dedup_key) DO UPDATE SET
                             opportunity_name = EXCLUDED.opportunity_name,
                             category_l1 = EXCLUDED.category_l1,
+                            track = EXCLUDED.track,
+                            egypt_eligible = EXCLUDED.egypt_eligible,
                             funding_type = EXCLUDED.funding_type,
                             funding = EXCLUDED.funding,
                             fee_usd = EXCLUDED.fee_usd,
@@ -316,6 +328,8 @@ def sync_to_postgres(
                             opportunity_score = EXCLUDED.opportunity_score,
                             content_hash = EXCLUDED.content_hash,
                             eligibility_json = EXCLUDED.eligibility_json,
+                            restricted_domestic = EXCLUDED.restricted_domestic,
+                            opportunity_type = EXCLUDED.opportunity_type,
                             ingested_at = NOW();
                         """,
                         batch,
@@ -324,6 +338,7 @@ def sync_to_postgres(
                     stats["opportunities_delta_upserted"] += len(batch)
 
             cur.execute("SELECT public.refresh_v10_materialized_views();")
+            cur.execute("SELECT public.refresh_v11_evolution_snapshot();")
             pg.commit()
             stats["db_size_mb"] = get_db_size_mb(cur)
 

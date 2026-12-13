@@ -238,25 +238,43 @@ def build_lakehouse() -> None:
         """
     )
 
-    # Normalize any legacy v4/v5 rows missing v6 columns cleanly in SQL
     con.execute(
         """
-        CREATE TABLE clean_records AS
+        CREATE TABLE normalized_records AS
         SELECT
             dedup_key,
             COALESCE(simhash64, dedup_key) AS simhash64,
             COALESCE(id, dedup_key) AS id,
             COALESCE(source_provider, 'legacy') AS source_provider,
             COALESCE(opportunity_name, 'Untitled Opportunity') AS opportunity_name,
+            (
+                LOWER(COALESCE(source_provider, '')) = 'clinical_trials'
+                OR LOWER(COALESCE(track, '')) IN ('clinical_trial', 'clinical_research_graph')
+                OR LOWER(COALESCE(official_url, '')) LIKE '%clinicaltrials.gov%'
+                OR (
+                    REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '(randomized\\s+(?:controlled\\s+)?trial|phase\\s+(?:i{1,3}|iv|[1-4])\\b|clinical\\s+trial|placebo|cohort\\s+study|double[- ]blind|^(?:evaluation\\s+of|comparing(?:\\s+of)?|comparison\\s+of|efficacy\\s+of|safety\\s+of|effect\\s+of)\\b)')
+                    AND NOT REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(scholarship|scholarships|fellowship|fellowships|bursary|tuition waiver|grant funding award)\\b')
+                )
+            ) AS _is_clinical,
+            (
+                REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(naval medical research|naval research|department of defense|u\\.?s\\.?\\s+army|army research|air force research|darpa|\\bdod\\b|us citizens only|u\\.?s\\.?\\s+citizens only|citizens of the united states only|for u\\.?s\\.?\\s+nationals only|domestic applicants only|u\\.?s\\.?\\s+residents only|federal defense contract)\\b')
+                OR (UPPER(COALESCE(eligible_nationalities, '')) = 'US' AND COALESCE(eligible_nationalities, '') NOT LIKE '%ALL%')
+            ) AS restricted_domestic,
             CASE
                 WHEN category_l1 = 'funder_graph' THEN 'funder_graph'
+                WHEN LOWER(COALESCE(source_provider, '')) = 'clinical_trials'
+                  OR LOWER(COALESCE(track, '')) IN ('clinical_trial', 'clinical_research_graph')
+                  OR LOWER(COALESCE(official_url, '')) LIKE '%clinicaltrials.gov%'
+                  OR (
+                      REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '(randomized\\s+(?:controlled\\s+)?trial|phase\\s+(?:i{1,3}|iv|[1-4])\\b|clinical\\s+trial|placebo|cohort\\s+study|double[- ]blind|^(?:evaluation\\s+of|comparing(?:\\s+of)?|comparison\\s+of|efficacy\\s+of|safety\\s+of|effect\\s+of)\\b)')
+                      AND NOT REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(scholarship|scholarships|fellowship|fellowships|bursary|tuition waiver|grant funding award)\\b')
+                  ) THEN 'research_clinical'
                 WHEN COALESCE(source_provider, '') = 'elite_wikidata_seed' AND category_l1 IS NOT NULL THEN category_l1
-                WHEN COALESCE(category_l1, '') = 'research_clinical' AND COALESCE(track, '') IN ('clinical_trial', 'clinical_research_graph') THEN 'research_clinical'
-                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(scholarship|scholarships|bursary|tuition waiver|undergraduate|master|doctoral|phd funding)\b') THEN 'scholarships'
-                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(fellowship|fellowships|exchange|erasmus|summer school|residency|visiting)\b') THEN 'fellowships_exchanges'
-                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(course|courses|mooc|opencourseware|bootcamp|certification|training|academy)\b') THEN 'courses_training'
-                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(volunteer|volunteering|solidarity corps|civic service|unv)\b') THEN 'volunteering_humanitarian'
-                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(hackathon|hackathons|olympiad|challenge|prize competition)\b') THEN 'hackathons_competitions'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(scholarship|scholarships|bursary|tuition waiver|undergraduate|master|doctoral|phd funding)\\b') THEN 'scholarships'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(fellowship|fellowships|exchange|erasmus|summer school|residency|visiting)\\b') THEN 'fellowships_exchanges'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(course|courses|mooc|opencourseware|bootcamp|certification|training|academy)\\b') THEN 'courses_training'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(volunteer|volunteering|solidarity corps|civic service|unv)\\b') THEN 'volunteering_humanitarian'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(hackathon|hackathons|olympiad|challenge|prize competition)\\b') THEN 'hackathons_competitions'
                 ELSE COALESCE(category_l1, 'grants_funding')
             END AS category_l1,
             COALESCE(track, 'other') AS track,
@@ -264,13 +282,13 @@ def build_lakehouse() -> None:
             COALESCE(apply_with, 'Official Portal') AS apply_with,
             COALESCE(education_level, 'open_any') AS education_level,
             COALESCE(eligible_nationalities, 'VERIFY') AS eligible_nationalities,
-            COALESCE(egypt_eligible, 'Verify') AS egypt_eligible,
+            COALESCE(egypt_eligible, 'Verify') AS _raw_egypt,
             COALESCE(ielts_req, 'Varies') AS ielts_req,
             COALESCE(gpa_heavy, 'No') AS gpa_heavy,
             COALESCE(funding_type, 'varies') AS funding_type,
             COALESCE(funding, 'Varies') AS funding,
             COALESCE(TRY_CAST(fee_usd AS DOUBLE), 0.0) AS fee_usd,
-            COALESCE(TRY_CAST(zero_barrier_flag AS BOOLEAN), FALSE) AS zero_barrier_flag,
+            COALESCE(TRY_CAST(zero_barrier_flag AS BOOLEAN), FALSE) AS _raw_zb,
             COALESCE(country, 'Global') AS country,
             COALESCE(NULLIF(iso2, ''), 'XX') AS iso2,
             COALESCE(region, 'Global') AS region,
@@ -282,13 +300,82 @@ def build_lakehouse() -> None:
             COALESCE(official_url, '') AS official_url,
             COALESCE(funder_domain, '') AS funder_domain,
             COALESCE(TRY_CAST(source_trust AS INTEGER), 80) AS source_trust,
-            COALESCE(TRY_CAST(opportunity_score AS INTEGER), COALESCE(TRY_CAST(source_trust AS INTEGER), 75)) AS opportunity_score,
+            COALESCE(TRY_CAST(opportunity_score AS INTEGER), COALESCE(TRY_CAST(source_trust AS INTEGER), 75)) AS _raw_score,
             COALESCE(CAST(last_verified_utc AS VARCHAR), '') AS last_verified_utc,
             COALESCE(CAST(ingested_at AS VARCHAR), '') AS ingested_at
         FROM all_records
+        """
+    )
+
+    con.execute(
+        """
+        CREATE TABLE clean_records AS
+        SELECT
+            dedup_key,
+            simhash64,
+            id,
+            source_provider,
+            opportunity_name,
+            category_l1,
+            CASE WHEN _is_clinical THEN 'clinical_trial' ELSE track END AS track,
+            fields_of_study,
+            apply_with,
+            education_level,
+            CASE WHEN restricted_domestic THEN COALESCE(NULLIF(iso2, 'XX'), 'US') ELSE eligible_nationalities END AS eligible_nationalities,
+            CASE
+                WHEN restricted_domestic THEN 'No'
+                WHEN LOWER(_raw_egypt) = 'no' THEN 'No'
+                WHEN LOWER(_raw_egypt) = 'yes' OR UPPER(iso2) = 'EG' OR eligible_nationalities LIKE '%ALL%' OR eligible_nationalities LIKE '%EG%' THEN 'Yes'
+                ELSE 'Verify'
+            END AS egypt_eligible,
+            ielts_req,
+            gpa_heavy,
+            funding_type,
+            funding,
+            fee_usd,
+            CASE WHEN _is_clinical OR restricted_domestic THEN FALSE ELSE _raw_zb END AS zero_barrier_flag,
+            country,
+            iso2,
+            region,
+            delivery_mode,
+            deadline,
+            deadline_iso,
+            days_to_deadline,
+            status,
+            official_url,
+            funder_domain,
+            source_trust,
+            CASE
+                WHEN _is_clinical THEN LEAST(_raw_score, 65)
+                WHEN restricted_domestic THEN LEAST(_raw_score, 70)
+                ELSE _raw_score
+            END AS opportunity_score,
+            restricted_domestic,
+            CASE
+                WHEN _is_clinical THEN 'clinical_trial'
+                WHEN restricted_domestic AND category_l1 = 'grants_funding' THEN 'domestic_grant'
+                WHEN category_l1 = 'scholarships' THEN 'scholarship'
+                WHEN category_l1 = 'fellowships_exchanges' THEN 'fellowship'
+                WHEN category_l1 = 'courses_training' THEN 'course'
+                WHEN category_l1 = 'hackathons_competitions' THEN 'hackathon'
+                WHEN category_l1 = 'volunteering_humanitarian' THEN 'volunteering'
+                WHEN category_l1 = 'jobs_internships' THEN 'job_internship'
+                WHEN category_l1 = 'research_clinical' THEN 'clinical_research'
+                WHEN category_l1 = 'funder_graph' THEN 'funder_graph'
+                ELSE 'grant'
+            END AS opportunity_type,
+            last_verified_utc,
+            ingested_at
+        FROM normalized_records
         QUALIFY ROW_NUMBER() OVER (
             PARTITION BY COALESCE(iso2, 'XX'), COALESCE(simhash64, dedup_key)
-            ORDER BY COALESCE(opportunity_score, source_trust, 0) DESC
+            ORDER BY (
+                CASE
+                    WHEN _is_clinical THEN LEAST(_raw_score, 65)
+                    WHEN restricted_domestic THEN LEAST(_raw_score, 70)
+                    ELSE _raw_score
+                END
+            ) DESC
         ) = 1
         """
     )
@@ -345,7 +432,7 @@ def build_lakehouse() -> None:
     }
 
     preview_cols = [
-        "id", "opportunity_name", "category_l1", "track", "fields_of_study",
+        "id", "opportunity_name", "category_l1", "opportunity_type", "restricted_domestic", "track", "fields_of_study",
         "education_level", "country", "iso2", "delivery_mode", "funding_type",
         "funding", "fee_usd", "ielts_req", "egypt_eligible", "zero_barrier_flag",
         "deadline", "deadline_iso", "status", "official_url", "source_trust",

@@ -1,0 +1,656 @@
+{
+  "engine_version": "v11.0-self-evolving-precision",
+  "audited_at_utc": "2026-12-13T19:23:33Z",
+  "passed_count": 10,
+  "total_queries": 10,
+  "score_label": "10/10 PASS",
+  "connector_health": {
+    "status": "HEALTHY",
+    "dq_status": "HEALTHY",
+    "active_connectors": 125,
+    "expired_leak_count": 0,
+    "provider_diversity_count": 164
+  },
+  "queries": [
+    {
+      "query": "nursing medical scholarship egypt",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "8ca570228037d7c0",
+          "opportunity_name": "Alexandria University International & Exchange Grants",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.4937
+        },
+        {
+          "dedup_key": "74e3f94806fc1aec",
+          "opportunity_name": "Qalaa Holdings Scholarship Foundation (Egypt)",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.4937
+        },
+        {
+          "dedup_key": "a447fc3664476b85",
+          "opportunity_name": "Cairo University International Postgraduate & Research Grants",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.4933
+        },
+        {
+          "dedup_key": "82885c0d38b81f81",
+          "opportunity_name": "Qalam-Egypt French Embassy Scholarships",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.4917
+        },
+        {
+          "dedup_key": "20f4becd7c4770a0",
+          "opportunity_name": "British University in Egypt (BUE) Academic & Innovation Scholarships",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.4843
+        }
+      ],
+      "latency_ms": 831.6
+    },
+    {
+      "query": "fully funded undergraduate scholarship egypt",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "a447fc3664476b85",
+          "opportunity_name": "Cairo University International Postgraduate & Research Grants",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.4937
+        },
+        {
+          "dedup_key": "8ca570228037d7c0",
+          "opportunity_name": "Alexandria University International & Exchange Grants",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.4933
+        },
+        {
+          "dedup_key": "dcb8ec105ff316ce",
+          "opportunity_name": "MEXT Undergraduate & College of Technology Scholarships",
+          "category_l1": "scholarships",
+          "country": "JP",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.4857
+        },
+        {
+          "dedup_key": "74e3f94806fc1aec",
+          "opportunity_name": "Qalaa Holdings Scholarship Foundation (Egypt)",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.4837
+        },
+        {
+          "dedup_key": "5fd2ca7deb052e9e",
+          "opportunity_name": "Egypt-Japan University of Science and Technology (E-JUST) TICAD8 Scholarships",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.4787
+        }
+      ],
+      "latency_ms": 1623.8
+    },
+    {
+      "query": "free artificial intelligence python course",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "852078871c3cb560",
+          "opportunity_name": "Harvard Course: Cs50S Introduction Artificial Intelligence Python",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 86,
+          "rrf_score": 0.3525
+        },
+        {
+          "dedup_key": "f92fee2f661a1f49",
+          "opportunity_name": "Harvard CS50AI: Introduction to Artificial Intelligence with Python",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 86,
+          "rrf_score": 0.3505
+        },
+        {
+          "dedup_key": "3a034bb24114a13d",
+          "opportunity_name": "Harvard Course: Beyond Vibe Coding Building Ai Solutions Transform Health Care",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3241
+        },
+        {
+          "dedup_key": "40f759c39a0527af",
+          "opportunity_name": "Harvard Course: Leading Ai Transformation Legal Practice",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3224
+        },
+        {
+          "dedup_key": "0209596fdcf6845f",
+          "opportunity_name": "Harvard Course: Transforming Health Care Delivery",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3217
+        }
+      ],
+      "latency_ms": 740.3
+    },
+    {
+      "query": "european solidarity corps youth volunteering",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "1b02d1f1ca4c6aa4",
+          "opportunity_name": "EU Youth / Solidarity Corps: Digital Transformation European Solidarity Corps Volunteering Join 3 Webinars En",
+          "category_l1": "volunteering_humanitarian",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3565
+        },
+        {
+          "dedup_key": "5134950c719310cb",
+          "opportunity_name": "European Solidarity Corps Volunteering & Youth Placements",
+          "category_l1": "volunteering_humanitarian",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 76,
+          "rrf_score": 0.3287
+        },
+        {
+          "dedup_key": "08bb3c0a7971290c",
+          "opportunity_name": "EU Youth / Solidarity Corps: European Solidarity Corps Interim Evaluation Out En",
+          "category_l1": "volunteering_humanitarian",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 76,
+          "rrf_score": 0.3272
+        },
+        {
+          "dedup_key": "39c092d6473fe2ff",
+          "opportunity_name": "EU Youth / Solidarity Corps: Join Conversation Future Of European Solidarity Corps En",
+          "category_l1": "volunteering_humanitarian",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 76,
+          "rrf_score": 0.3268
+        },
+        {
+          "dedup_key": "8d0b12446c4e6914",
+          "opportunity_name": "EU Youth / Solidarity Corps: Pushing Yourself Out Of Nest With European Solidarity Corps En",
+          "category_l1": "volunteering_humanitarian",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 76,
+          "rrf_score": 0.3249
+        }
+      ],
+      "latency_ms": 582.2
+    },
+    {
+      "query": "global hackathon coding competition prizes",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "4958882590944119",
+          "opportunity_name": "InnovateHER Hackathon: Girls Who Code",
+          "category_l1": "hackathons_competitions",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 89,
+          "rrf_score": 0.3453
+        },
+        {
+          "dedup_key": "b3c6d3bebed57014",
+          "opportunity_name": "Global Open source competition (Elite Coders Winter of Code)",
+          "category_l1": "hackathons_competitions",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 89,
+          "rrf_score": 0.3208
+        },
+        {
+          "dedup_key": "869a0bd5db4c146f",
+          "opportunity_name": "Steel City Codes Healthcare Hackathon",
+          "category_l1": "hackathons_competitions",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 89,
+          "rrf_score": 0.3187
+        },
+        {
+          "dedup_key": "ea2a1c6668c5e3b6",
+          "opportunity_name": "Brewing Codes 4.0",
+          "category_l1": "hackathons_competitions",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 89,
+          "rrf_score": 0.3141
+        },
+        {
+          "dedup_key": "de2693bdfb19b524",
+          "opportunity_name": "Code for Humanity",
+          "category_l1": "hackathons_competitions",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 89,
+          "rrf_score": 0.3141
+        }
+      ],
+      "latency_ms": 627.6
+    },
+    {
+      "query": "clinical research fellowship",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "f5fbf59c89eca5b2",
+          "opportunity_name": "IFMSA Clinical & Research Medical Exchanges (SCOPE/SCORE)",
+          "category_l1": "fellowships_exchanges",
+          "country": "NL",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 64,
+          "rrf_score": 0.524
+        },
+        {
+          "dedup_key": "cd462a8e12100f08",
+          "opportunity_name": "Clinical ResEArch Training fellowship with Industry involVEment",
+          "category_l1": "fellowships_exchanges",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.5016
+        },
+        {
+          "dedup_key": "74bc3bfff9f9e482",
+          "opportunity_name": "Tdr Clinical And Research Development Fellowship 2019 Fully Funded",
+          "category_l1": "fellowships_exchanges",
+          "country": "Global",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 74,
+          "rrf_score": 0.4987
+        },
+        {
+          "dedup_key": "d51446d8c5b27567",
+          "opportunity_name": "Tdr Clinical And Research Development Fellowship 2019 Fully Funded.Png",
+          "category_l1": "fellowships_exchanges",
+          "country": "Global",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 74,
+          "rrf_score": 0.4974
+        },
+        {
+          "dedup_key": "8a8c90e12926f849",
+          "opportunity_name": "AMS Mathematical Sciences Research Fellowships",
+          "category_l1": "fellowships_exchanges",
+          "country": "US",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 64,
+          "rrf_score": 0.4952
+        }
+      ],
+      "latency_ms": 1582.3
+    },
+    {
+      "query": "master scholarship germany daad",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "8ca570228037d7c0",
+          "opportunity_name": "Alexandria University International & Exchange Grants",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3422
+        },
+        {
+          "dedup_key": "a447fc3664476b85",
+          "opportunity_name": "Cairo University International Postgraduate & Research Grants",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3415
+        },
+        {
+          "dedup_key": "ef8a7848f7bb7104",
+          "opportunity_name": "UCL Global Masters Scholarship",
+          "category_l1": "scholarships",
+          "country": "GB",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.3413
+        },
+        {
+          "dedup_key": "a89c4f3f7e448f6c",
+          "opportunity_name": "Commonwealth Master's & PhD Scholarships",
+          "category_l1": "scholarships",
+          "country": "GB",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.3404
+        },
+        {
+          "dedup_key": "4489e85535becfac",
+          "opportunity_name": "DAAD Cairo GERLS & GERSS Egyptian Scholarships",
+          "category_l1": "scholarships",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 79,
+          "rrf_score": 0.34
+        }
+      ],
+      "latency_ms": 292.8
+    },
+    {
+      "query": "startup grant africa",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "e4d307617dac1b31",
+          "opportunity_name": "Erc Grants Researchers Based Africa",
+          "category_l1": "fellowships_exchanges",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.1871
+        },
+        {
+          "dedup_key": "cdca2322a32d30e9",
+          "opportunity_name": "Flat6Labs MENA Startup Seed & Accelerator Programs",
+          "category_l1": "grants_funding",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.1837
+        },
+        {
+          "dedup_key": "0cfc4e0d0f4c4cb6",
+          "opportunity_name": "Podsaharska Afrika Zdravstvene raziskave in inovacije Fellowship Program (SAHRI Fellowship Program)",
+          "category_l1": "fellowships_exchanges",
+          "country": "European Union",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.1829
+        },
+        {
+          "dedup_key": "db83b98ce6c997ea",
+          "opportunity_name": "STDF Science Technology & Innovation Funding Authority Grants",
+          "category_l1": "grants_funding",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.1825
+        },
+        {
+          "dedup_key": "e8a1c8e8f6a0c62a",
+          "opportunity_name": "ASRT Egypt Research Grants & Young Scientists Fellowships",
+          "category_l1": "grants_funding",
+          "country": "EG",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.1822
+        }
+      ],
+      "latency_ms": 984.4
+    },
+    {
+      "query": "remote software internship",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "74b9986b8933e6e8",
+          "opportunity_name": "Principal Software Engineer - Remote Vehicle Assistance — Motional",
+          "category_l1": "jobs_internships",
+          "country": "Singapore",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 71,
+          "rrf_score": 0.0569
+        },
+        {
+          "dedup_key": "69a558e0b90f49b7",
+          "opportunity_name": "Canonical Global Remote Software Engineering Careers",
+          "category_l1": "jobs_internships",
+          "country": "GB",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 61,
+          "rrf_score": 0.0555
+        },
+        {
+          "dedup_key": "8ec1dc88d33f8fc7",
+          "opportunity_name": "Senior RUST Developer / Senior Software Engineer - Platform (Remote US) — Legion Intelligence",
+          "category_l1": "jobs_internships",
+          "country": "USA",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 71,
+          "rrf_score": 0.0551
+        },
+        {
+          "dedup_key": "ef0a76e9e5d8d3ca",
+          "opportunity_name": "Senior Software Engineer - Machine Learning (Remote US) — Legion Intelligence",
+          "category_l1": "jobs_internships",
+          "country": "USA",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 71,
+          "rrf_score": 0.0551
+        },
+        {
+          "dedup_key": "5f7324989da576f4",
+          "opportunity_name": "Principal Software Engineer / Rust Programmer - Platform (Remote US) — Legion Intelligence",
+          "category_l1": "jobs_internships",
+          "country": "USA",
+          "egypt_eligible": "Verify",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 71,
+          "rrf_score": 0.054
+        }
+      ],
+      "latency_ms": 427.7
+    },
+    {
+      "query": "public health training who",
+      "passed": true,
+      "reasons": [],
+      "allowed_hits": 5,
+      "top5": [
+        {
+          "dedup_key": "b9e8d1d60579a04d",
+          "opportunity_name": "MIT OCW Course: 20 104J Chemicals In The Environment Toxicology And Public Health Be 104J Spring 2005",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 86,
+          "rrf_score": 0.3405
+        },
+        {
+          "dedup_key": "f63d49ea7c454d51",
+          "opportunity_name": "MIT OCW Course: 21W 034 Science Writing And New Media Perspectives On Medicine And Public Health Fall 2016",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 86,
+          "rrf_score": 0.3401
+        },
+        {
+          "dedup_key": "f570542a72c09cdd",
+          "opportunity_name": "Harvard Course: Business Transformation Through Culture Health",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.325
+        },
+        {
+          "dedup_key": "fd88aa4542c0a44a",
+          "opportunity_name": "Harvard Course: Leading Digital Transformation Health Care",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3231
+        },
+        {
+          "dedup_key": "0209596fdcf6845f",
+          "opportunity_name": "Harvard Course: Transforming Health Care Delivery",
+          "category_l1": "courses_training",
+          "country": "Global (Online)",
+          "egypt_eligible": "Yes",
+          "fee_usd": 0.0,
+          "restricted_domestic": false,
+          "opportunity_score": 91,
+          "rrf_score": 0.3227
+        }
+      ],
+      "latency_ms": 622.1
+    }
+  ]
+}

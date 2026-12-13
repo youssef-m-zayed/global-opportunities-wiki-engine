@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Global Opportunities Wikipedia v10 — Live Database Studio</title>
+  <title>Global Opportunities Wikipedia v11 — Autonomous Live Database Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
@@ -24,11 +24,14 @@
         <h1 class="text-xl md:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
           <span class="inline-block w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></span>
           Global Opportunities Wikipedia
-          <span class="text-xs font-semibold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">v10 Studio</span>
+          <span class="text-xs font-semibold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">v11 Studio</span>
         </h1>
-        <p class="text-xs text-slate-400">Sovereign Hybrid Database (Supabase pgvector halfvec + FTS + Trigram RRF) · DuckDB Lakehouse · $0/mo</p>
+        <p class="text-xs text-slate-400">Autonomous Self-Evolving Precision Engine (Supabase pgvector halfvec + Intent RRF + Personal Fit) · $0/mo</p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
+        <button id="toggleEvolutionBtn" class="px-3 py-1.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30 hover:bg-teal-500/25 transition font-medium">
+          System Evolution 🧬
+        </button>
         <span id="studioModeBadge" class="px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">
           Connecting Live DB...
         </span>
@@ -48,11 +51,45 @@
         <div><span class="text-slate-400">DB Storage:</span> <span id="telDbSize" class="font-semibold text-emerald-300">—</span> <span class="text-slate-500">/ 500 MB</span></div>
         <div><span class="text-slate-400">Supabase Live Rows:</span> <span id="telLiveRows" class="font-semibold text-white">—</span></div>
         <div><span class="text-slate-400">Wikidata Entities:</span> <span id="telEntities" class="font-semibold text-sky-300">—</span></div>
-        <div><span class="text-slate-400">Graph Edges:</span> <span id="telEdges" class="font-semibold text-indigo-300">—</span></div>
+        <div><span class="text-slate-400">Eligibility Rules:</span> <span id="telRules" class="font-semibold text-violet-300">—</span></div>
         <div><span class="text-slate-400">halfvec Coverage:</span> <span id="telVectors" class="font-semibold text-amber-300">—</span></div>
+        <div><span class="text-slate-400">Relevance Gate:</span> <span id="telBenchmark" class="font-semibold text-emerald-300">—</span></div>
         <div><span class="text-slate-400">Audit Diffs:</span> <span id="telChanges" class="font-semibold text-teal-300">—</span></div>
       </div>
       <span id="telStatusPill" class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold">LIVE STUDIO</span>
+    </section>
+
+    <!-- System Evolution & Health Panel (Layer 5) -->
+    <section id="systemEvolutionPanel" class="glass rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">System Evolution &amp; Autonomy Health Monitor</h2>
+          <p class="text-xs text-slate-400">Self-draining 6h queues (Gemini halfvec + Eligibility Rules + 10-Query Golden Relevance Gate)</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span id="connectorHealthBadge" class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">Connectors: HEALTHY</span>
+          <span id="lastSyncBadge" class="text-slate-400">Last sync: —</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex justify-between"><span class="text-slate-400">halfvec Semantic Queue</span><span id="evoVecText" class="text-amber-300 font-semibold">—</span></div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden"><div id="evoVecBar" class="h-full bg-amber-400 transition-all" style="width: 2%;"></div></div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex justify-between"><span class="text-slate-400">eligibility_rules Queue</span><span id="evoRulesText" class="text-violet-300 font-semibold">—</span></div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden"><div id="evoRulesBar" class="h-full bg-violet-400 transition-all" style="width: 5%;"></div></div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex justify-between"><span class="text-slate-400">Supabase Storage Guard</span><span id="evoStorageText" class="text-emerald-300 font-semibold">—</span></div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden"><div id="evoStorageBar" class="h-full bg-emerald-400 transition-all" style="width: 35%;"></div></div>
+        </div>
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
+          <div class="flex justify-between"><span class="text-slate-400">10-Query Golden Gate</span><span id="evoBenchText" class="text-sky-300 font-semibold">—</span></div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden"><div id="evoBenchBar" class="h-full bg-sky-400 transition-all" style="width: 0%;"></div></div>
+        </div>
+      </div>
+      <div id="evoBenchQueries" class="flex flex-wrap gap-1.5 text-[11px]"></div>
     </section>
 
     <!-- KPI Row -->
@@ -106,6 +143,60 @@
         <button data-cat="" class="tab-btn active px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/70 text-slate-200 font-medium">
           All Categories
         </button>
+      </div>
+    </section>
+
+    <!-- Collapsible Personal Profile Fit Simulator (Layer 5, Client-Side localStorage) -->
+    <section class="glass rounded-2xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <button id="toggleProfileBtn" class="text-sm font-semibold text-white flex items-center gap-2 hover:text-sky-300 transition">
+          <span>🎯 My Profile Fit Simulator</span>
+          <span id="profileSummaryPill" class="text-[11px] font-normal px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">Egypt · Undergraduate/Nursing/Tech · $0 · No IELTS</span>
+          <span id="profileChevron" class="text-xs text-slate-400">▾</span>
+        </button>
+        <button id="sortBestFitBtn" class="chip-btn px-3 py-1 rounded-lg border border-slate-700 bg-slate-900/70 text-xs text-slate-300 font-medium">
+          Sort by Best Fit ✨
+        </button>
+      </div>
+      <div id="profilePanelBody" class="hidden grid grid-cols-1 md:grid-cols-5 gap-3 text-xs pt-2 border-t border-slate-800/80">
+        <div>
+          <label class="block text-slate-400 mb-1">Nationality</label>
+          <select id="profNationality" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
+            <option value="Egypt">Egypt (EG)</option>
+            <option value="MENA">MENA / Arab Region</option>
+            <option value="Africa">Africa</option>
+            <option value="Global">International / Any</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Current Level</label>
+          <select id="profLevel" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
+            <option value="undergraduate">Undergraduate / Nursing / Tech</option>
+            <option value="master">Master / Graduate</option>
+            <option value="phd">PhD / Doctoral</option>
+            <option value="high_school">High School</option>
+            <option value="open_any">Any Level</option>
+          </select>
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-slate-400 mb-1">Field Keywords (comma-separated)</label>
+          <input id="profFields" type="text" value="nursing, medical, health, ai, startup"
+                 class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-slate-400 mb-1">Max Fee ($)</label>
+            <input id="profMaxFee" type="number" min="0" value="0"
+                   class="w-full px-2.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">IELTS</label>
+            <select id="profIelts" class="w-full px-2 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
+              <option value="no_ielts">No Mandatory IELTS</option>
+              <option value="any">Any IELTS</option>
+            </select>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -165,6 +256,7 @@
               <th class="px-3 py-3">Country / Mode</th>
               <th class="px-3 py-3">Funding & Fee</th>
               <th class="px-3 py-3">Egypt / IELTS</th>
+              <th class="px-3 py-3">Personal Fit</th>
               <th class="px-3 py-3">Deadline / Status</th>
               <th class="px-3 py-3">Score</th>
               <th class="px-3 py-3 text-right">Portal</th>
@@ -239,7 +331,76 @@
     let selectedCategory = "";
     let currentPage = 0;
     let totalMatched = 0;
+    let sortByBestFit = false;
     const filters = { egypt: false, free: false, noIelts: false, openingSoon: false };
+
+    const DEFAULT_PROFILE = {
+      nationality: "Egypt",
+      level: "undergraduate",
+      fields: "nursing, medical, health, ai, startup",
+      maxFee: 0,
+      ielts: "no_ielts",
+    };
+    let userProfile = { ...DEFAULT_PROFILE };
+    try {
+      const saved = JSON.parse(localStorage.getItem("gow_v11_profile") || "null");
+      if (saved && typeof saved === "object") userProfile = { ...DEFAULT_PROFILE, ...saved };
+    } catch {}
+
+    function saveProfileFromInputs() {
+      userProfile = {
+        nationality: document.getElementById("profNationality").value,
+        level: document.getElementById("profLevel").value,
+        fields: document.getElementById("profFields").value,
+        maxFee: Number(document.getElementById("profMaxFee").value || 0),
+        ielts: document.getElementById("profIelts").value,
+      };
+      try { localStorage.setItem("gow_v11_profile", JSON.stringify(userProfile)); } catch {}
+      document.getElementById("profileSummaryPill").textContent = `${userProfile.nationality} · ${userProfile.level} · $${userProfile.maxFee} · ${userProfile.ielts === "no_ielts" ? "No IELTS" : "Any IELTS"}`;
+      renderRows();
+    }
+
+    function computeProfileFit(row) {
+      let score = 35;
+      const reasons = [];
+      const eg = String(row.egypt_eligible || "Verify").toLowerCase();
+      const fee = Number(row.fee_usd || 0);
+      const ielts = String(row.ielts_req || "Varies").toLowerCase();
+      const hay = `${row.opportunity_name || ""} ${row.track || ""} ${row.fields_of_study || ""} ${row.funding || ""} ${row.category_l1 || ""}`.toLowerCase();
+
+      if (row.restricted_domestic) {
+        score = 10;
+        reasons.push("Domestic Restricted");
+        return { score, reasons };
+      }
+      if (userProfile.nationality === "Egypt") {
+        if (eg === "yes") { score += 25; reasons.push("Egypt Eligible"); }
+        else if (eg === "no") { score -= 25; }
+      } else {
+        score += 15;
+      }
+      if (fee <= Number(userProfile.maxFee || 0)) {
+        score += 18;
+        if (fee === 0) reasons.push("$0 Fee");
+      } else {
+        score -= 12;
+      }
+      if (userProfile.ielts === "no_ielts" && !ielts.startsWith("yes")) {
+        score += 12;
+        reasons.push("No IELTS");
+      }
+      const kws = String(userProfile.fields || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      const matchedKw = kws.find((k) => hay.includes(k));
+      if (matchedKw) {
+        score += 15;
+        reasons.push(`Field Match: ${matchedKw}`);
+      }
+      const edu = Array.isArray(row.education_level) ? row.education_level.join(" ").toLowerCase() : String(row.education_level || "").toLowerCase();
+      if (edu.includes(userProfile.level) || edu.includes("open_any") || !edu) {
+        score += 5;
+      }
+      return { score: Math.max(0, Math.min(100, Math.round(score))), reasons: reasons.slice(0, 3) };
+    }
 
     const fmt = (n) => Number(n || 0).toLocaleString();
     const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -329,22 +490,64 @@
         console.warn("Static KPI fetch fallback:", e);
       }
 
-      // Connect Live Supabase Studio Telemetry + MVs
+      // Connect Live Supabase Studio Telemetry (v11 zero-500 snapshot + v10 fallback reference) + MVs
+      let benchScore = "pending";
       try {
-        const [tel, mvCats, mvCountries] = await Promise.all([
-          sbFetch("/rpc/get_v10_db_telemetry", { method: "POST", body: "{}" }),
+        let tel = null;
+        try {
+          tel = await sbFetch("/rpc/get_v11_evolution_telemetry", { method: "POST", body: "{}" });
+        } catch {
+          tel = await sbFetch("/rpc/get_v10_db_telemetry", { method: "POST", body: "{}" });
+        }
+        const [mvCats, mvCountries] = await Promise.all([
           sbFetch("/mv_category_stats?select=*"),
           sbFetch("/mv_country_corridors?select=iso2,total_count&limit=200"),
         ]);
         studioLive = true;
-        document.getElementById("studioModeBadge").textContent = `Supabase Live Studio Connected (${fmt(tel.opportunities_count)} DB rows)`;
+        const oppsCnt = Number(tel.opportunities_count || 0);
+        const liveOpen = Number(tel.live_open_count || 0);
+        const entsCnt = Number(tel.entities_count || tel.program_entities_count || 0);
+        const rulesCnt = Number(tel.eligibility_rules_count || 0);
+        const hvOpps = Number(tel.halfvec_opps_count ?? tel.opportunities_halfvec_count ?? 0);
+        const hvEnts = Number(tel.halfvec_entities_count ?? tel.entities_halfvec_count ?? 0);
+        benchScore = tel.relevance_benchmark_score || "pending";
+
+        document.getElementById("studioModeBadge").textContent = `Supabase Live Studio Connected (${fmt(oppsCnt)} DB rows)`;
         document.getElementById("telDbSize").textContent = tel.db_size_pretty || "—";
-        document.getElementById("telLiveRows").textContent = fmt(tel.live_open_count);
-        document.getElementById("telEntities").textContent = fmt(tel.program_entities_count);
-        document.getElementById("telEdges").textContent = fmt(tel.master_graph_edges_count);
-        const covPct = tel.live_open_count ? ((tel.opportunities_halfvec_count / tel.live_open_count) * 100).toFixed(2) : "0.00";
-        document.getElementById("telVectors").textContent = `${fmt(tel.opportunities_halfvec_count)} opps + ${fmt(tel.entities_halfvec_count)} ent (${covPct}%)`;
-        document.getElementById("telChanges").textContent = fmt(tel.change_log_count);
+        document.getElementById("telLiveRows").textContent = fmt(liveOpen);
+        document.getElementById("telEntities").textContent = fmt(entsCnt);
+        document.getElementById("telRules").textContent = `${fmt(rulesCnt)} / ${fmt(entsCnt || 1504)}`;
+        const covPct = (liveOpen + entsCnt) ? (((hvOpps + hvEnts) / (liveOpen + entsCnt)) * 100).toFixed(2) : "0.00";
+        document.getElementById("telVectors").textContent = `${fmt(hvOpps)} opps + ${fmt(hvEnts)} ent (${covPct}%)`;
+        document.getElementById("telBenchmark").textContent = benchScore;
+        document.getElementById("telChanges").textContent = fmt(tel.audit_diffs_count ?? tel.change_log_count ?? 0);
+
+        // Hydrate KPI cards cleanly if static stats.json returned zeros locally
+        if (document.getElementById("kpiLive").textContent === "0" || document.getElementById("kpiLive").textContent === "—") {
+          document.getElementById("kpiTotal").textContent = fmt(oppsCnt);
+          document.getElementById("kpiLive").textContent = fmt(liveOpen);
+          document.getElementById("kpiEgypt").textContent = fmt(tel.egypt_eligible_count || 0);
+          document.getElementById("kpiZeroBarrier").textContent = fmt(tel.zero_barrier_count || 0);
+          document.getElementById("kpiCountries").textContent = fmt(tel.countries_covered || mvCountries.length);
+        }
+
+        // Update System Evolution & Autonomy Health Monitor bars
+        const entPct = entsCnt ? Math.min(100, Math.round((hvEnts / entsCnt) * 100)) : 0;
+        const rulesPct = entsCnt ? Math.min(100, Math.round((rulesCnt / entsCnt) * 100)) : 0;
+        const dbMb = Number(tel.db_size_mb || 0);
+        const dbPct = Math.min(100, Math.round((dbMb / 500) * 100));
+        document.getElementById("evoVecText").textContent = `${fmt(hvEnts)}/${fmt(entsCnt)} ent · ${fmt(hvOpps)} opps`;
+        document.getElementById("evoVecBar").style.width = `${Math.max(2, entPct)}%`;
+        document.getElementById("evoRulesText").textContent = `${fmt(rulesCnt)}/${fmt(entsCnt)} (${rulesPct}%)`;
+        document.getElementById("evoRulesBar").style.width = `${Math.max(2, rulesPct)}%`;
+        document.getElementById("evoStorageText").textContent = `${dbMb || tel.db_size_pretty || "—"} MB / 500 MB`;
+        document.getElementById("evoStorageBar").style.width = `${Math.max(2, dbPct)}%`;
+        document.getElementById("evoBenchText").textContent = benchScore;
+        const hStatus = (tel.connector_health && tel.connector_health.status) || "HEALTHY";
+        document.getElementById("connectorHealthBadge").textContent = `Connectors: ${hStatus}`;
+        if (tel.last_sync_at || tel.snapshot_updated_at) {
+          document.getElementById("lastSyncBadge").textContent = `Last sync: ${String(tel.last_sync_at || tel.snapshot_updated_at).slice(0, 19)}Z`;
+        }
 
         if (Array.isArray(mvCats) && mvCats.length) {
           const catMap = {};
@@ -362,6 +565,24 @@
         document.getElementById("telStatusPill").textContent = "JSON FALLBACK";
         console.warn("Supabase offline fallback:", err);
       }
+
+      // Load 10-Query Golden Relevance Benchmark details if available
+      try {
+        const bRes = await fetch("./data/relevance_benchmark.json");
+        if (bRes.ok) {
+          const bench = await bRes.json();
+          const bPct = bench.total_queries ? Math.round((bench.passed_count / bench.total_queries) * 100) : 0;
+          document.getElementById("evoBenchText").textContent = bench.score_label || benchScore;
+          document.getElementById("telBenchmark").textContent = bench.score_label || benchScore;
+          document.getElementById("evoBenchBar").style.width = `${bPct}%`;
+          const qWrap = document.getElementById("evoBenchQueries");
+          qWrap.innerHTML = (bench.queries || []).map((q) => `
+            <span class="px-2 py-0.5 rounded border ${q.passed ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30" : "bg-rose-500/10 text-rose-300 border-rose-500/30"}">
+              ${q.passed ? "✓" : "✕"} ${esc(q.query)} (${q.latency_ms}ms)
+            </span>
+          `).join("");
+        }
+      } catch {}
 
       await executeQuery();
       await renderWorldMap();
@@ -470,12 +691,19 @@
       document.getElementById("prevPageBtn").disabled = currentPage === 0;
       document.getElementById("nextPageBtn").disabled = endNum >= totalMatched;
 
+      const displayRows = currentRows.map((r) => ({ ...r, _fit: computeProfileFit(r) }));
+      if (sortByBestFit) {
+        displayRows.sort((a, b) => b._fit.score - a._fit.score || Number(b.opportunity_score || 0) - Number(a.opportunity_score || 0));
+      }
+
       const tbody = document.getElementById("resultsBody");
-      tbody.innerHTML = currentRows.map((r, idx) => `
+      tbody.innerHTML = displayRows.map((r, idx) => {
+        const fitCls = r._fit.score >= 75 ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" : (r._fit.score >= 50 ? "bg-sky-500/20 text-sky-300 border-sky-500/40" : "bg-slate-800 text-slate-400 border-slate-700");
+        return `
         <tr data-row-idx="${idx}" class="row-inspect hover:bg-slate-800/50 transition cursor-pointer">
           <td class="px-4 py-3 max-w-sm">
             <div class="font-medium text-white truncate" title="${esc(r.opportunity_name)}">${esc(r.opportunity_name || "Untitled")}</div>
-            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(r.source_provider || "global")} · ${esc(r.track || "other")}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(r.source_provider || "global")} · ${esc(r.opportunity_type || r.track || "other")}</div>
           </td>
           <td class="px-3 py-3"><span class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300">${esc(CATEGORY_LABELS[r.category_l1] || r.category_l1 || "other")}</span></td>
           <td class="px-3 py-3 text-slate-300">${esc(r.country || "Global")} <span class="text-slate-500">(${esc(r.iso2 || "XX")})</span></td>
@@ -488,6 +716,10 @@
             <div class="text-slate-400">IELTS: ${esc(r.ielts_req || "Varies")}</div>
           </td>
           <td class="px-3 py-3">
+            <span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold ${fitCls}">${r._fit.score}% Fit</span>
+            <div class="text-[10px] text-slate-400 mt-1 truncate max-w-[140px]">${esc(r._fit.reasons.join(" · ") || "Check portal")}</div>
+          </td>
+          <td class="px-3 py-3">
             <div class="text-slate-300">${esc(r.deadline || "Rolling")}</div>
             <div class="mt-1">${statusBadge(r.status)}</div>
           </td>
@@ -496,10 +728,11 @@
             <a href="${esc(r.official_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 font-medium">Open ↗</a>
           </td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
 
       tbody.querySelectorAll(".row-inspect").forEach((tr) => {
-        tr.addEventListener("click", () => openInspector(currentRows[Number(tr.dataset.rowIdx)]));
+        tr.addEventListener("click", () => openInspector(displayRows[Number(tr.dataset.rowIdx)]));
       });
     }
 
@@ -703,6 +936,32 @@
     };
     document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer);
     document.getElementById("inspectorBackdrop").addEventListener("click", closeDrawer);
+
+    // v11 Profile Fit Simulator & System Evolution Toggle
+    document.getElementById("profNationality").value = userProfile.nationality;
+    document.getElementById("profLevel").value = userProfile.level;
+    document.getElementById("profFields").value = userProfile.fields;
+    document.getElementById("profMaxFee").value = userProfile.maxFee;
+    document.getElementById("profIelts").value = userProfile.ielts;
+    document.getElementById("profileSummaryPill").textContent = `${userProfile.nationality} · ${userProfile.level} · $${userProfile.maxFee} · ${userProfile.ielts === "no_ielts" ? "No IELTS" : "Any IELTS"}`;
+
+    ["profNationality", "profLevel", "profFields", "profMaxFee", "profIelts"].forEach((id) => {
+      document.getElementById(id).addEventListener("change", saveProfileFromInputs);
+      if (id === "profFields") document.getElementById(id).addEventListener("input", saveProfileFromInputs);
+    });
+    document.getElementById("toggleProfileBtn").addEventListener("click", () => {
+      const body = document.getElementById("profilePanelBody");
+      const hidden = body.classList.toggle("hidden");
+      document.getElementById("profileChevron").textContent = hidden ? "▾" : "▴";
+    });
+    document.getElementById("sortBestFitBtn").addEventListener("click", (e) => {
+      sortByBestFit = !sortByBestFit;
+      e.currentTarget.classList.toggle("active", sortByBestFit);
+      renderRows();
+    });
+    document.getElementById("toggleEvolutionBtn").addEventListener("click", () => {
+      document.getElementById("systemEvolutionPanel").classList.toggle("hidden");
+    });
 
     loadTelemetryAndInit();
   </script>

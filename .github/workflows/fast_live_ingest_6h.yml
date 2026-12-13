@@ -178,14 +178,22 @@ jobs:
             data/lakehouse/v9/country_corridors.parquet
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
-      - name: Sync Delta Parquet + 25K Hot Tier -> Supabase PostgreSQL (v10)
+      - name: Sync Delta Parquet + 25K Hot Tier -> Supabase PostgreSQL (v11)
         continue-on-error: true
         env:
           PYTHONPATH: .
           DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
-          EMBED_BATCH_LIMIT: "300"
+          EMBED_BATCH_LIMIT: "1200"
+          ENTITIES_BATCH_LIMIT: "1600"
         run: python layer4_quality_engine/embed_and_sync.py
+      - name: Run 10-Query Golden Relevance Gate & Refresh Evolution Telemetry (v11)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+        run: python layer4_quality_engine/relevance_auditor.py
       - name: Auto-Publish New Opportunities to Telegram Channel (Stage 3)
         continue-on-error: true
         env:
