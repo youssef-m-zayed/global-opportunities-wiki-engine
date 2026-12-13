@@ -157,5 +157,18 @@ def test_enrichment_across_diverse_opportunities():
     print(f"V6_SCHEMA_UNIT_TESTS=PASS ({len(enriched) + 2} diverse records verified across all 30+ canonical columns)")
 
 
+def test_elite_seed_ingestion_categories():
+    from collections import Counter
+    from layer3_lakehouse.build_planetary_lakehouse import iter_elite_seed_records
+
+    rows = iter_elite_seed_records("2026-12-13T12:00:00Z")
+    cats = Counter(r["category_l1"] for r in rows)
+    assert len(rows) >= 1500, len(rows)
+    assert cats["scholarships"] >= 860, cats
+    assert cats["fellowships_exchanges"] >= 150, cats
+    print(f"ELITE_SEED_INGESTION_TEST=PASS (scholarships={cats['scholarships']}, fellowships={cats['fellowships_exchanges']})")
+
+
 if __name__ == "__main__":
     test_enrichment_across_diverse_opportunities()
+    test_elite_seed_ingestion_categories()

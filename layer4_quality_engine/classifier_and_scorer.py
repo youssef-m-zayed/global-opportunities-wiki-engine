@@ -17,6 +17,15 @@ TRACK_RULES = [
 ]
 
 CATEGORY_L1_MAP = {
+    "scholarships": "scholarships",
+    "fellowships_exchanges": "fellowships_exchanges",
+    "grants_funding": "grants_funding",
+    "jobs_internships": "jobs_internships",
+    "hackathons_competitions": "hackathons_competitions",
+    "volunteering_humanitarian": "volunteering_humanitarian",
+    "courses_training": "courses_training",
+    "research_clinical": "research_clinical",
+    "funder_graph": "funder_graph",
     "degree_scholarship": "scholarships",
     "scholarship_fellowship": "scholarships",
     "fellowship": "fellowships_exchanges",
@@ -342,7 +351,8 @@ def enrich_record(rec: dict) -> dict:
     blob = f"{title} {desc} {rec.get('funding', '')}"
 
     track = classify_track(title, desc, rec.get("track", ""))
-    cat_l1 = classify_category_l1(track, title)
+    explicit_cat = (rec.get("category_l1") or "").strip()
+    cat_l1 = explicit_cat if explicit_cat in CATEGORY_L1_MAP.values() else classify_category_l1(track, title)
     funding_type = classify_funding_type(blob, rec.get("funding", ""))
     trust = score_domain_trust(url, int(rec.get("source_trust") or 75))
     fee_usd = float(rec.get("fee_usd") or 0.0)

@@ -1,4 +1,5 @@
-"""Layer 3B (v6): Sovereign 30-Column Cumulative DuckDB Lakehouse + Multi-Faceted Headless APIs ($0)."""
+"""Layer 3B (v6/v9): Sovereign 30-Column Cumulative DuckDB Lakehouse + Multi-Faceted Headless APIs ($0)."""
+import csv
 import json
 import os
 import shutil
@@ -6,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import duckdb
 import requests
+from connectors.common import build_record
 from layer4_quality_engine.classifier_and_scorer import enrich_record
 
 RAW_DIR = Path(os.getenv("RAW_DATA_DIR", "data/raw"))
@@ -13,6 +15,20 @@ PREV_DIR = Path(os.getenv("PREV_DATA_DIR", "data/previous"))
 LAKEHOUSE_DIR = Path(os.getenv("LAKEHOUSE_DIR", "data/lakehouse"))
 OUT_DIR = Path(os.getenv("OUT_DATA_DIR", "data/out"))
 DOCS_DATA_DIR = Path(os.getenv("DOCS_DATA_DIR", "docs/data"))
+SEED_CSV = Path(os.getenv("LONGTAIL_SEED_CSV", "seeds/elite_global_programs_seed.csv"))
+ELIGIBILITY_CACHE_JSON = Path(os.getenv("ELIGIBILITY_CACHE_JSON", "data/cache/eligibility_cache.json"))
+V7_RULES_NDJSON = Path(os.getenv("V7_RULES_NDJSON", "data/out/v7_eligibility_rules.ndjson"))
+
+CAT_TO_TRACK = {
+    "scholarships": "degree_scholarship",
+    "fellowships_exchanges": "fellowship",
+    "grants_funding": "research_grant",
+    "jobs_internships": "internship",
+    "hackathons_competitions": "competition_hackathon",
+    "volunteering_humanitarian": "volunteering",
+    "courses_training": "free_course",
+    "research_clinical": "clinical_trial",
+}
 
 REPO = os.getenv("GITHUB_REPOSITORY", "youssef-m-zayed/global-opportunities-wiki-engine")
 RELEASE_TAG = os.getenv("RELEASE_TAG", "latest-planetary-v6")
@@ -49,6 +65,111 @@ def download_previous_snapshot(filename: str) -> Path | None:
     return None
 
 
+def load_cached_eligibility_rules() -> dict[str, dict]:
+    by_slug: dict[str, dict] = {}
+    if not ELIGIBILITY_CACHE_JSON.exists():
+        ELIGIBILITY_CACHE_JSON.parent.mkdir(parents=True, exist_ok=True)
+        cache_urls: list[str] = []
+        if HF_DATASET_REPO:
+            cache_urls.append(f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main/state/eligibility_cache.json")
+        cache_urls.append(f"https://github.com/{REPO}/releases/download/latest-planetary-v9/eligibility_cache.json")
+        for url in cache_urls:
+            try:
+                r = requests.get(url, timeout=20)
+                if r.status_code == 200 and isinstance(r.json(), dict):
+                    ELIGIBILITY_CACHE_JSON.write_text(r.text, encoding="utf-8")
+                    break
+            except Exception:
+                continue
+
+    if ELIGIBILITY_CACHE_JSON.exists() and ELIGIBILITY_CACHE_JSON.stat().st_size > 2:
+        try:
+            cache_obj = json.loads(ELIGIBILITY_CACHE_JSON.read_text(encoding="utf-8"))
+            for item in cache_obj.values():
+                if isinstance(item, dict) and item.get("slug"):
+                    by_slug[item["slug"]] = item
+        except Exception:
+            pass
+
+    if V7_RULES_NDJSON.exists() and V7_RULES_NDJSON.stat().st_size > 0:
+        for line in V7_RULES_NDJSON.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+                if item.get("slug"):
+                    by_slug[item["slug"]] = item
+            except Exception:
+                continue
+    return by_slug
+
+
+def iter_elite_seed_records(now_iso: str, seed_csv: Path = SEED_CSV) -> list[dict]:
+    if not seed_csv.exists():
+        return []
+    rules_by_slug = load_cached_eligibility_rules()
+    out: list[dict] = []
+    with seed_csv.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh):
+            slug = (row.get("slug") or "").strip()
+            cname = (row.get("canonical_name") or "").strip()
+            org_name = (row.get("org_name") or "Official Portal").strip()
+            iso2 = (row.get("country_iso2") or "XX").strip().upper()[:2]
+            cat_l1 = (row.get("category_l1") or "scholarships").strip()
+            recur = (row.get("recurrence_pattern") or "annual").strip()
+            close_m = (row.get("typical_close_month") or "").strip()
+            url = (row.get("official_url") or "").strip()
+            if not slug or not cname or not url:
+                continue
+
+            rule = rules_by_slug.get(slug, {})
+            eng_pol = (rule.get("english_test_policy") or "varies").lower()
+            ielts_req = "No" if eng_pol in ("not_required", "moi_accepted", "waived_at_application") else "Varies"
+            allow_iso = rule.get("eligible_iso2_allow") or []
+            egypt_ok = "Yes" if ("ALL" in allow_iso or "EG" in allow_iso or iso2 == "EG") else "Verify"
+
+            tui = rule.get("tuition_pct")
+            stipend = rule.get("monthly_stipend_usd")
+            if tui == 100 and stipend:
+                funding = f"Fully Funded (100% Tuition + ${stipend:,}/mo)"
+            elif tui == 100:
+                funding = "Fully Funded (100% Tuition Waiver)"
+            elif stipend:
+                funding = f"Stipend ${stipend:,}/mo"
+            else:
+                funding = f"Tier-1 {cat_l1.replace('_', ' ').title()} ({org_name})"
+
+            deadline = "Rolling" if recur == "rolling" else f"Annual Cycle (Month {close_m or 'Check Portal'})"
+            rec = build_record(
+                source_id=f"ELITE-{slug.upper()}",
+                title=cname,
+                country=iso2,
+                iso2=iso2,
+                region="Global",
+                track=CAT_TO_TRACK.get(cat_l1, cat_l1),
+                apply_with=org_name,
+                funding=funding,
+                deadline=deadline,
+                official_url=url,
+                ielts_req=ielts_req,
+                fee_usd=0.0,
+                egypt_eligible=egypt_ok,
+                description=f"{cname} by {org_name} ({recur})",
+                source_trust=99,
+            )
+            rec["category_l1"] = cat_l1
+            rec["source_provider"] = "elite_wikidata_seed"
+            rec = enrich_record(rec)
+            rec["category_l1"] = cat_l1
+            if rule.get("target_degrees"):
+                rec["education_level"] = "|".join(str(d) for d in rule["target_degrees"])
+            if tui == 100:
+                rec["funding_type"] = "fully_funded"
+            rec["ingested_at"] = now_iso
+            out.append(rec)
+    return out
+
+
 def enrich_all_raw() -> Path:
     enriched_path = OUT_DIR / "enriched_all.ndjson"
     count = 0
@@ -68,7 +189,11 @@ def enrich_all_raw() -> Path:
                         count += 1
                     except Exception:
                         continue
-    print(f"[layer3-v6] Enriched {count:,} incoming records into 30-column canonical schema.")
+        seed_recs = iter_elite_seed_records(now_iso)
+        for rec in seed_recs:
+            out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            count += 1
+    print(f"[layer3-v6] Enriched {count:,} incoming records (including {len(seed_recs):,} elite seed programs) into 32-column canonical schema.")
     return enriched_path
 
 
