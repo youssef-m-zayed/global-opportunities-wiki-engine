@@ -1,0 +1,83 @@
+name: v7 Long-Tail Monitor + Deep Eligibility Extractor + Wikidata Export (Daily $0)
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "wikidata-v7-monitor"
+  cancel-in-progress: false
+
+jobs:
+  longtail_monitor_and_extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: 1. Run Long-Tail Change Detector (64+ Tier-1 Programs)
+        env:
+          PYTHONPATH: .
+          LONGTAIL_CONCURRENCY: "15"
+          LONGTAIL_TIMEOUT_SEC: "15"
+        run: python layer2_longtail_monitor/change_detector.py
+      - name: 2. Run Deep Full-Page Structured Eligibility Extractor
+        env:
+          PYTHONPATH: .
+          EXTRACTOR_CONCURRENCY: "12"
+          EXTRACTOR_TIMEOUT_SEC: "15"
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+        run: python layer2_deep_extractor/eligibility_extractor.py
+      - name: 3. Export Multi-Table Wikidata Parquet (4 Tables) + JSON-LD
+        env:
+          PYTHONPATH: .
+          V7_RELEASE_TAG: latest-planetary-v7
+        run: python layer3_lakehouse/export_wikidata_parquet.py
+      - name: 4. Publish v7 Parquet Lakehouse to Hugging Face Datasets (v7/ folder)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+        run: |
+          python - << 'PY'
+          import os
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          token = os.getenv("HF_TOKEN", "").strip()
+          repo = os.getenv("HF_DATASET_REPO", "").strip()
+          v7_dir = Path("data/lakehouse/v7")
+          if not token or not repo or not v7_dir.exists():
+              print("[INFO] HF_TOKEN/HF_DATASET_REPO unset or v7 dir missing; skipping HF upload.")
+              raise SystemExit(0)
+
+          api = HfApi(token=token)
+          api.create_repo(repo_id=repo, repo_type="dataset", exist_ok=True)
+          api.upload_folder(
+              folder_path=str(v7_dir),
+              repo_id=repo,
+              repo_type="dataset",
+              path_in_repo="v7",
+              commit_message="chore(v7): automated daily wikidata parquet snapshot",
+          )
+          print(f"[OK] Uploaded v7 Parquet tables -> https://huggingface.co/datasets/{repo}/tree/main/v7")
+          PY
+      - name: 5. Publish v7 Parquet + JSON-LD to GitHub Releases (latest-planetary-v7)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-planetary-v7
+          name: Latest Planetary v7 Wikidata Knowledge Graph
+          files: |
+            data/lakehouse/v7/organizations.parquet
+            data/lakehouse/v7/program_entities.parquet
+            data/lakehouse/v7/program_cycles.parquet
+            data/lakehouse/v7/eligibility_rules.parquet
+            docs/data/entities_jsonld.json
+            docs/data/v7_stats.json
