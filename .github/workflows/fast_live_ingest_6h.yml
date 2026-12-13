@@ -178,12 +178,14 @@ jobs:
             data/lakehouse/v9/country_corridors.parquet
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
-      - name: Sync Cumulative Parquet -> Supabase PostgreSQL (Stage 2)
+      - name: Sync Delta Parquet + 25K Hot Tier -> Supabase PostgreSQL (v10)
         continue-on-error: true
         env:
           PYTHONPATH: .
           DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
-        run: python sync/sync_parquet_to_postgres.py
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+          EMBED_BATCH_LIMIT: "300"
+        run: python layer4_quality_engine/embed_and_sync.py
       - name: Auto-Publish New Opportunities to Telegram Channel (Stage 3)
         continue-on-error: true
         env:

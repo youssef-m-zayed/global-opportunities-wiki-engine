@@ -167,6 +167,12 @@ jobs:
             data/lakehouse/v9/country_corridors.parquet
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
+      - name: Sync Delta Parquet -> Supabase PostgreSQL (v10)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
+        run: python layer4_quality_engine/sync_parquet_to_postgres.py
       - name: Upload Live Web App + Headless JSON Feeds to GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
