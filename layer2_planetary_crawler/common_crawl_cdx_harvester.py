@@ -1,31 +1,41 @@
-"""Layer 2: Planetary Common Crawl CDX + WARC Byte-Range Harvester ($0, sharded across 195 TLDs)."""
+"""Layer 2 (v9): Stateful Planetary Common Crawl CDX + WARC Byte-Range Harvester ($0)."""
 import gzip
 import io
 import json
 import os
+from pathlib import Path
 import requests
 from connectors.common import build_record, write_ndjson
 from layer2_planetary_crawler.schema_org_extractor import extract_opportunities_from_html
 from layer4_quality_engine.classifier_and_scorer import enrich_record
+from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 CDX_COLLINFO = "https://index.commoncrawl.org/collinfo.json"
 SHARD_ID = int(os.getenv("SHARD_ID", "0"))
 TOTAL_SHARDS = int(os.getenv("TOTAL_SHARDS", "5"))
-MAX_WARC_FETCHES = int(os.getenv("CC_MAX_WARC_FETCHES", "40"))
+MAX_WARC_FETCHES = int(os.getenv("CC_MAX_WARC_FETCHES", "60"))
 
-# High-yield planetary URL patterns across global universities, ministries & NGOs
+# High-yield planetary URL patterns targeting .edu, .ac.uk, .europa.eu, .gov, .org
 PLANETARY_PATTERNS = [
     "*.edu/*scholarship*",
+    "*.edu/*fellowship*",
+    "*.edu/*postdoc*",
+    "*.edu/*summer-school*",
     "*.ac.uk/*scholarship*",
+    "*.ac.uk/*bursary*",
+    "*.ac.uk/*phd*",
+    "*.europa.eu/*funding*",
+    "*.europa.eu/*fellowship*",
     "*.gov/*grant*",
     "*.gov/*scholarship*",
-    "*.edu.eg/*scholarship*",
+    "*.gov/*internship*",
     "*.org/*fellowship*",
     "*.org/*scholarship*",
+    "*.org/*grant*",
+    "*.edu.eg/*scholarship*",
     "*.ac.jp/*scholarship*",
     "*.edu.au/*scholarship*",
     "*.ac.za/*scholarship*",
-    "*.europa.eu/*funding*",
     "*.un.org/*fellowship*",
     "*.de/*stipendium*",
     "*.fr/*bourse*",
@@ -33,10 +43,32 @@ PLANETARY_PATTERNS = [
 ]
 
 
-def get_latest_cdx_api() -> str:
+def get_recent_cdx_indices(limit: int = 4) -> list[dict]:
     resp = requests.get(CDX_COLLINFO, timeout=20)
     resp.raise_for_status()
-    return resp.json()[0]["cdx-api"]
+    return resp.json()[:limit]
+
+
+def select_index_and_page(indices: list[dict], cursor: dict, max_pages_per_index: int = 8) -> tuple[dict, int, int]:
+    if not indices:
+        raise ValueError("No Common Crawl CDX indices available")
+    last_idx_id = cursor.get("last_cc_index")
+    last_page = max(0, int(cursor.get("last_page", 0)))
+
+    idx_pos = 0
+    if last_idx_id:
+        for i, col in enumerate(indices):
+            if col.get("id") == last_idx_id:
+                idx_pos = i
+                break
+
+    page_to_fetch = last_page
+    if page_to_fetch >= max_pages_per_index:
+        idx_pos = (idx_pos + 1) % len(indices)
+        page_to_fetch = 0
+
+    next_page = page_to_fetch + 1
+    return indices[idx_pos], page_to_fetch, next_page
 
 
 def fetch_warc_html(filename: str, offset: int, length: int) -> str:
@@ -54,7 +86,13 @@ def fetch_warc_html(filename: str, offset: int, length: int) -> str:
 
 
 def run_shard() -> list[dict]:
-    cdx_api = get_latest_cdx_api()
+    cursor_key = f"common_crawl_shard_{SHARD_ID}"
+    cursor = get_cursor(cursor_key, default_page=0)
+    indices = get_recent_cdx_indices(limit=4)
+    chosen_col, page_num, next_page = select_index_and_page(indices, cursor)
+    cdx_api = chosen_col["cdx-api"]
+    cc_index_id = chosen_col["id"]
+
     my_patterns = [p for idx, p in enumerate(PLANETARY_PATTERNS) if idx % TOTAL_SHARDS == SHARD_ID]
     records: list[dict] = []
     fetches = 0
@@ -64,7 +102,9 @@ def run_shard() -> list[dict]:
             "url": pattern,
             "output": "json",
             "filter": "status:200",
-            "limit": 30,
+            "page": page_num,
+            "pageSize": 50,
+            "limit": 50,
         }
         try:
             r = requests.get(cdx_api, params=params, timeout=30)
@@ -85,7 +125,6 @@ def run_shard() -> list[dict]:
             if not page_url:
                 continue
 
-            # Byte-range fetch only the exact compressed HTML record (zero TB downloads)
             if fetches < MAX_WARC_FETCHES and meta.get("filename") and meta.get("offset") and meta.get("length"):
                 fetches += 1
                 html = fetch_warc_html(meta["filename"], int(meta["offset"]), int(meta["length"]))
@@ -94,10 +133,9 @@ def run_shard() -> list[dict]:
                     records.extend(schema_hits)
                     continue
 
-            # Fallback: index verified official scholarship/grant URL discovered from CDX
             slug = page_url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").replace("_", " ").title()
             rec = build_record(
-                source_id=f"CC-S{SHARD_ID}-{abs(hash(page_url)) % 10**10}",
+                source_id=f"CC-{cc_index_id}-S{SHARD_ID}-{abs(hash(page_url)) % 10**10}",
                 title=f"{slug[:80]} ({meta.get('urlkey', '').split(')')[0]})",
                 country="Global",
                 iso2="XX",
@@ -111,6 +149,15 @@ def run_shard() -> list[dict]:
             )
             records.append(enrich_record(rec))
 
+    shard_file = Path(SHARD_STATE_DIR) / f"cc_shard_{SHARD_ID}.json"
+    advance_cursor(
+        cursor_key,
+        next_page=next_page,
+        last_cc_index=cc_index_id,
+        discovered_delta=len(records),
+        shard_file=shard_file,
+    )
+    print(f"[cc-v9] shard={SHARD_ID} index={cc_index_id} page={page_num}->{next_page} records={len(records)}")
     return records
 
 

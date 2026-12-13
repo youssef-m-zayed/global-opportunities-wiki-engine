@@ -1,4 +1,4 @@
-"""Layer 4 (v8): Gemini 768-dim Semantic Embeddings + Supabase PostgreSQL/pgvector Upsert ($0)."""
+"""Layer 4 (v9): Stateful Gemini 768-dim Batch Embeddings + Supabase PostgreSQL/pgvector Queue Sync ($0)."""
 import json
 import os
 import time
@@ -8,34 +8,51 @@ import requests
 
 LIVE_V6_PARQUET = Path(os.getenv("LIVE_PARQUET_PATH", "data/lakehouse/live_opportunities.parquet"))
 V7_DIR = Path(os.getenv("V7_LAKEHOUSE_DIR", "data/lakehouse/v7"))
-EMBED_BATCH_LIMIT = int(os.getenv("EMBED_BATCH_LIMIT", "60"))
-UPSERT_OPP_LIMIT = int(os.getenv("UPSERT_OPP_LIMIT", "500"))
+EMBED_BATCH_LIMIT = int(os.getenv("EMBED_BATCH_LIMIT", "250"))
+UPSERT_OPP_LIMIT = int(os.getenv("UPSERT_OPP_LIMIT", "1000"))
 
 
-def embed_text_768(text: str, api_key: str = "") -> list[float] | None:
+def embed_texts_batch_768(texts: list[str], api_key: str = "") -> list[list[float] | None]:
     key = (api_key or os.getenv("GEMINI_API_KEY", "")).strip()
-    if not key or not (text or "").strip():
-        return None
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key={key}"
-    payload = {
-        "model": "models/gemini-embedding-001",
-        "content": {"parts": [{"text": text[:2000]}]},
-        "outputDimensionality": 768,
-    }
-    for attempt in range(3):
-        try:
-            r = requests.post(url, json=payload, timeout=20)
-            if r.status_code == 200:
-                vals = r.json().get("embedding", {}).get("values")
-                if isinstance(vals, list) and len(vals) == 768:
-                    return vals
-            if r.status_code in (429, 503):
-                time.sleep(2 ** (attempt + 1))
-                continue
-            break
-        except Exception:
-            time.sleep(1.0)
-    return None
+    if not key or not texts:
+        return [None] * len(texts)
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents?key={key}"
+    results: list[list[float] | None] = []
+    chunk_size = 100
+
+    for i in range(0, len(texts), chunk_size):
+        chunk = texts[i:i + chunk_size]
+        payload = {
+            "requests": [
+                {
+                    "model": "models/gemini-embedding-001",
+                    "content": {"parts": [{"text": (t or "opportunity")[:2000]}]},
+                    "outputDimensionality": 768,
+                }
+                for t in chunk
+            ]
+        }
+        embedded_chunk: list[list[float] | None] = [None] * len(chunk)
+        for attempt in range(3):
+            try:
+                r = requests.post(url, json=payload, timeout=30)
+                if r.status_code == 200:
+                    embs = r.json().get("embeddings") or []
+                    for j, e in enumerate(embs[:len(chunk)]):
+                        vals = e.get("values")
+                        if isinstance(vals, list) and len(vals) == 768:
+                            embedded_chunk[j] = vals
+                    break
+                if r.status_code in (429, 503):
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                break
+            except Exception:
+                time.sleep(1.0)
+        results.extend(embedded_chunk)
+        time.sleep(0.25)
+    return results
 
 
 def _vec_literal(vec: list[float] | None) -> str | None:
@@ -62,7 +79,7 @@ def sync_all_to_supabase(
     g_key = (gemini_key or os.getenv("GEMINI_API_KEY", "")).strip()
 
     if not db_url:
-        print("[embed-sync-v8] DATABASE_URL not set; skipping Supabase upsert.")
+        print("[embed-sync-v9] DATABASE_URL not set; skipping Supabase upsert.")
         return {"skipped": True, "reason": "DATABASE_URL not set"}
 
     import psycopg
@@ -79,7 +96,8 @@ def sync_all_to_supabase(
         "program_cycles": 0,
         "eligibility_rules": 0,
         "opportunities": 0,
-        "embeddings_generated": 0,
+        "new_embeddings_generated": 0,
+        "embeddings_count": 0,
     }
     ent_id_by_slug: dict[str, str] = {}
     cyc_id_by_slug: dict[str, str] = {}
@@ -118,23 +136,19 @@ def sync_all_to_supabase(
                     """
                 ).fetchall()
                 ent_params = []
-                for idx, (eid, slug, oid, cname, cat_l1, recur, om, cm, scam, tier) in enumerate(ent_rows):
+                for eid, slug, oid, cname, cat_l1, recur, om, cm, scam, tier in ent_rows:
                     ent_id_by_slug[slug] = eid
-                    vec = embed_text_768(f"{cname} | {cat_l1} | {recur}", g_key) if (g_key and idx < EMBED_BATCH_LIMIT) else None
-                    if vec:
-                        counts["embeddings_generated"] += 1
-                    ent_params.append((eid, slug, oid, cname, cat_l1, recur, om, cm, int(scam or 0), int(tier or 1), _vec_literal(vec)))
+                    ent_params.append((eid, slug, oid, cname, cat_l1, recur, om, cm, int(scam or 0), int(tier or 1)))
                 cur.executemany(
                     """
                     INSERT INTO public.program_entities (
                         entity_id, slug, org_id, canonical_name, category_l1,
                         recurrence_pattern, typical_open_month, typical_close_month,
-                        scam_risk_score, verified_tier, embedding
+                        scam_risk_score, verified_tier
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s::vector, NULL))
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (entity_id) DO UPDATE SET
                         canonical_name = EXCLUDED.canonical_name,
-                        embedding = COALESCE(EXCLUDED.embedding, public.program_entities.embedding),
                         updated_at = NOW();
                     """,
                     ent_params,
@@ -246,23 +260,20 @@ def sync_all_to_supabase(
                     LIMIT {UPSERT_OPP_LIMIT}
                     """
                 ).fetchall()
-                opp_params = []
-                for idx, row in enumerate(opp_rows):
-                    (dkey, sim64, oid, prov, oname, cat_l1, trk, fos, appw, edu,
-                     nat, eg, ielts, gpa, ftype, fund, fee, zb, cntry,
-                     iso2, reg, dmode, dl, dl_iso, d_left, st, ourl, fdom, trust, oscore) = row
-                    vec = None
-                    if g_key and idx < EMBED_BATCH_LIMIT:
-                        vec = embed_text_768(f"{oname} | {cat_l1} | {fos} | {cntry} | {fund}", g_key)
-                        if vec:
-                            counts["embeddings_generated"] += 1
-                    opp_params.append((
+                opp_params = [
+                    (
                         dkey, (sim64 or "0" * 16)[:16], oid, prov, oname,
                         cat_l1, trk, _to_pg_array(fos) or ["all_fields"], appw, _to_pg_array(edu) or ["open_any"],
                         _to_pg_array(nat) or ["VERIFY"], eg, ielts, gpa, ftype, fund, float(fee or 0.0),
                         bool(zb), cntry, (iso2 or "XX")[:2], reg, dmode, dl, dl_iso,
-                        d_left, st, ourl, fdom, int(trust or 80), int(oscore or 50), _vec_literal(vec),
-                    ))
+                        d_left, st, ourl, fdom, int(trust or 80), int(oscore or 50),
+                    )
+                    for (
+                        dkey, sim64, oid, prov, oname, cat_l1, trk, fos, appw, edu,
+                        nat, eg, ielts, gpa, ftype, fund, fee, zb, cntry,
+                        iso2, reg, dmode, dl, dl_iso, d_left, st, ourl, fdom, trust, oscore
+                    ) in opp_rows
+                ]
                 cur.executemany(
                     """
                     INSERT INTO public.opportunities (
@@ -272,13 +283,12 @@ def sync_all_to_supabase(
                         funding_type, funding, fee_usd, zero_barrier_flag, country,
                         iso2, region, delivery_mode, deadline, deadline_iso,
                         days_to_deadline, status, official_url, funder_domain,
-                        source_trust, opportunity_score, embedding
+                        source_trust, opportunity_score
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, COALESCE(%s::vector, NULL))
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (dedup_key) DO UPDATE SET
                         opportunity_score = EXCLUDED.opportunity_score,
                         status = EXCLUDED.status,
-                        embedding = COALESCE(EXCLUDED.embedding, public.opportunities.embedding),
                         ingested_at = NOW();
                     """,
                     opp_params,
@@ -286,21 +296,67 @@ def sync_all_to_supabase(
                 counts["opportunities"] = len(opp_params)
                 pg.commit()
 
-            semantic_hits = []
+            # Stateful Embedding Queue: pull ONLY un-embedded program_entities + opportunities
             if g_key:
-                q_vec = embed_text_768("fully funded master scholarship without IELTS for Egypt", g_key)
-                if q_vec:
+                cur.execute(
+                    """
+                    SELECT entity_id, canonical_name, category_l1, recurrence_pattern
+                    FROM public.program_entities
+                    WHERE embedding IS NULL
+                    ORDER BY verified_tier ASC, entity_id ASC
+                    LIMIT %s;
+                    """,
+                    (EMBED_BATCH_LIMIT,),
+                )
+                ent_q = cur.fetchall()
+                if ent_q:
+                    vecs = embed_texts_batch_768([f"{r[1]} | {r[2]} | {r[3]}" for r in ent_q], g_key)
+                    upd = [(_vec_literal(v), r[0]) for r, v in zip(ent_q, vecs) if v]
+                    if upd:
+                        cur.executemany("UPDATE public.program_entities SET embedding = %s::vector WHERE entity_id = %s;", upd)
+                        counts["new_embeddings_generated"] += len(upd)
+                        pg.commit()
+
+                cur.execute(
+                    """
+                    SELECT dedup_key, opportunity_name, category_l1, country, funding
+                    FROM public.opportunities
+                    WHERE status <> 'expired' AND embedding IS NULL
+                    ORDER BY zero_barrier_flag DESC, opportunity_score DESC
+                    LIMIT %s;
+                    """,
+                    (EMBED_BATCH_LIMIT,),
+                )
+                opp_q = cur.fetchall()
+                if opp_q:
+                    vecs = embed_texts_batch_768([f"{r[1]} | {r[2]} | {r[3]} | {r[4]}" for r in opp_q], g_key)
+                    upd = [(_vec_literal(v), r[0]) for r, v in zip(opp_q, vecs) if v]
+                    if upd:
+                        cur.executemany("UPDATE public.opportunities SET embedding = %s::vector WHERE dedup_key = %s;", upd)
+                        counts["new_embeddings_generated"] += len(upd)
+                        pg.commit()
+
+                cur.execute(
+                    """
+                    SELECT
+                        (SELECT COUNT(*) FROM public.program_entities WHERE embedding IS NOT NULL) +
+                        (SELECT COUNT(*) FROM public.opportunities WHERE embedding IS NOT NULL);
+                    """
+                )
+                counts["embeddings_count"] = int(cur.fetchone()[0] or 0)
+
+                q_vecs = embed_texts_batch_768(["fully funded master scholarship without IELTS for Egypt"], g_key)
+                if q_vecs and q_vecs[0]:
                     cur.execute(
                         "SELECT dedup_key, opportunity_name, country, opportunity_score, similarity FROM public.match_opportunities(%s::vector, 5, false, false);",
-                        (_vec_literal(q_vec),),
+                        (_vec_literal(q_vecs[0]),),
                     )
-                    semantic_hits = [
+                    counts["match_opportunities_sample"] = [
                         {"dedup_key": r[0], "opportunity_name": r[1], "country": r[2], "score": r[3], "similarity": round(float(r[4]), 4)}
                         for r in cur.fetchall()
                     ]
-            counts["match_opportunities_sample"] = semantic_hits
 
-    print(f"[embed-sync-v8] Synced to Supabase: {counts}")
+    print(f"[embed-sync-v9] Synced to Supabase: {counts}")
     return counts
 
 

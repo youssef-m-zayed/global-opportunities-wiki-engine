@@ -1,5 +1,6 @@
-"""Layer 2 (v8): Hybrid Deep Eligibility & Benefit Extractor (Tier-1 Regex + Tier-2 Gemini + SHA-256 Cache)."""
+"""Layer 2 (v9): Stateful Hybrid Deep Eligibility & Benefit Extractor (Pending Queue + Gemini + SHA-256 Cache)."""
 import asyncio
+import csv
 import hashlib
 import json
 import os
@@ -11,15 +12,21 @@ import aiohttp
 import requests
 from bs4 import BeautifulSoup
 
+SEED_CSV = Path(os.getenv("LONGTAIL_SEED_CSV", "seeds/elite_global_programs_seed.csv"))
 DEEP_CRAWL_NDJSON = Path(os.getenv("DEEP_CRAWL_OUT_NDJSON", "data/out/deep_crawled_texts.ndjson"))
 CHANGES_NDJSON = Path(os.getenv("LONGTAIL_CHANGES_NDJSON", "data/out/longtail_changes.ndjson"))
 ELITE_NDJSON = Path(os.getenv("ELITE_RAW_NDJSON", "data/raw/layer2_longtail_elite.ndjson"))
 CACHE_JSON = Path(os.getenv("ELIGIBILITY_CACHE_JSON", "data/cache/eligibility_cache.json"))
 OUT_RULES_NDJSON = Path(os.getenv("V7_RULES_NDJSON", "data/out/v7_eligibility_rules.ndjson"))
 
+REPO = os.getenv("GITHUB_REPOSITORY", "youssef-m-zayed/global-opportunities-wiki-engine")
+HF_DATASET_REPO = os.getenv("HF_DATASET_REPO", "").strip()
+V9_RELEASE_TAG = os.getenv("V9_RELEASE_TAG", "latest-planetary-v9")
+
 CONCURRENCY = int(os.getenv("EXTRACTOR_CONCURRENCY", "12"))
-TIMEOUT_SEC = int(os.getenv("EXTRACTOR_TIMEOUT_SEC", "15"))
-MAX_RECORDS = int(os.getenv("EXTRACTOR_MAX_RECORDS", "0"))  # 0 = all
+TIMEOUT_SEC = int(os.getenv("EXTRACTOR_TIMEOUT_SEC", "12"))
+MAX_RECORDS = int(os.getenv("EXTRACTOR_MAX_RECORDS", "0"))
+QUEUE_BATCH = int(os.getenv("EXTRACTOR_QUEUE_BATCH", "100"))
 
 DOC_PATTERNS = [
     ("transcript", ("academic transcript", "official transcript", "transcripts")),
@@ -72,6 +79,47 @@ GEMINI_RESPONSE_SCHEMA = {
         "extraction_confidence",
     ],
 }
+
+
+def bootstrap_eligibility_cache(cache_path: Path = CACHE_JSON) -> None:
+    if cache_path.exists() and cache_path.stat().st_size > 2:
+        return
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    urls: list[str] = []
+    if HF_DATASET_REPO:
+        urls.append(f"https://huggingface.co/datasets/{HF_DATASET_REPO}/resolve/main/state/eligibility_cache.json")
+    urls.append(f"https://github.com/{REPO}/releases/download/{V9_RELEASE_TAG}/eligibility_cache.json")
+    for url in urls:
+        try:
+            r = requests.get(url, timeout=20)
+            if r.status_code == 200 and isinstance(r.json(), dict):
+                cache_path.write_text(r.text, encoding="utf-8")
+                print(f"[extractor-v9] Bootstrapped eligibility cache from {url}")
+                return
+        except Exception:
+            continue
+
+
+def fetch_pending_slugs_from_supabase(db_url: str) -> set[str]:
+    if not db_url:
+        return set()
+    try:
+        import psycopg
+        with psycopg.connect(db_url, connect_timeout=10) as pg:
+            with pg.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT pe.slug
+                    FROM public.program_entities pe
+                    LEFT JOIN public.program_cycles pc ON pc.entity_id = pe.entity_id
+                    LEFT JOIN public.eligibility_rules er ON er.cycle_id = pc.cycle_id
+                    WHERE er.rule_id IS NULL OR er.extraction_method <> 'hybrid'
+                    ORDER BY pe.verified_tier ASC, pe.slug ASC
+                    """
+                )
+                return {r[0] for r in cur.fetchall() if r[0]}
+    except Exception:
+        return set()
 
 
 def html_to_clean_text(html: str) -> str:
@@ -279,7 +327,7 @@ def refine_with_gemini(rule: dict, page_text: str, api_key: str = "") -> dict:
         return rule
 
     primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
-    models_to_try = list(dict.fromkeys([primary_model, "gemini-flash-latest", "gemini-2.5-flash"]))
+    models_to_try = list(dict.fromkeys([primary_model, "gemini-flash-latest"]))
     prompt = (
         "You are a strict scholarship eligibility extraction engine. "
         "Update the baseline JSON using ONLY facts explicitly present in the provided Page Text. "
@@ -300,7 +348,7 @@ def refine_with_gemini(rule: dict, page_text: str, api_key: str = "") -> dict:
         endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
         for attempt in range(3):
             try:
-                resp = requests.post(endpoint, json=payload, timeout=25)
+                resp = requests.post(endpoint, json=payload, timeout=20)
                 if resp.status_code == 200:
                     raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
                     parsed = json.loads(raw_json)
@@ -322,7 +370,7 @@ def refine_with_gemini(rule: dict, page_text: str, api_key: str = "") -> dict:
                     continue
                 break
             except Exception:
-                time.sleep(1.5)
+                time.sleep(1.0)
     return rule
 
 
@@ -348,9 +396,8 @@ async def _fetch_if_needed(session: aiohttp.ClientSession, sem: asyncio.Semaphor
     return desc, hashlib.sha256(desc.encode("utf-8")).hexdigest()
 
 
-def load_targets() -> list[dict]:
-    items: list[dict] = []
-    seen_urls: set[str] = set()
+def load_targets(cache: dict | None = None, pending_slugs: set[str] | None = None) -> list[dict]:
+    items_by_url: dict[str, dict] = {}
     for path in (DEEP_CRAWL_NDJSON, CHANGES_NDJSON, ELITE_NDJSON):
         if not path.exists() or path.stat().st_size == 0:
             continue
@@ -361,17 +408,37 @@ def load_targets() -> list[dict]:
             try:
                 obj = json.loads(line)
                 u = (obj.get("target_url") or obj.get("official_url") or "").strip()
-                if u and u not in seen_urls:
-                    seen_urls.add(u)
-                    items.append(obj)
+                if u and u not in items_by_url:
+                    items_by_url[u] = obj
             except Exception:
                 continue
-    return items[:MAX_RECORDS] if MAX_RECORDS > 0 else items
+
+    if SEED_CSV.exists():
+        with SEED_CSV.open("r", encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                u = (row.get("official_url") or "").strip()
+                if u and u not in items_by_url:
+                    items_by_url[u] = row
+
+    cached_slugs = {r.get("slug") for r in (cache or {}).values() if isinstance(r, dict) and r.get("slug")}
+    hybrid_slugs = {r.get("slug") for r in (cache or {}).values() if isinstance(r, dict) and r.get("extraction_method") == "hybrid"}
+
+    all_items = list(items_by_url.values())
+    # Prioritize pending/unextracted slugs first
+    def priority(it: dict) -> tuple[int, int]:
+        slug = it.get("slug") or it.get("id", "").removeprefix("ELITE-").lower()
+        in_db_pending = 0 if (pending_slugs and slug in pending_slugs) else 1
+        not_cached = 0 if slug not in cached_slugs else (1 if slug not in hybrid_slugs else 2)
+        return (not_cached, in_db_pending)
+
+    all_items.sort(key=priority)
+    limit = MAX_RECORDS if MAX_RECORDS > 0 else QUEUE_BATCH
+    return all_items[:limit]
 
 
 async def _gather_texts(items: list[dict]) -> list[tuple[dict, str, str]]:
     sem = asyncio.Semaphore(CONCURRENCY)
-    headers = {"User-Agent": "GlobalOpportunitiesWikiExtractor/8.0 (+https://github.com/youssef-m-zayed/global-opportunities-wiki-engine)"}
+    headers = {"User-Agent": "GlobalOpportunitiesWikiExtractor/9.0 (+https://github.com/youssef-m-zayed/global-opportunities-wiki-engine)"}
     connector = aiohttp.TCPConnector(limit=CONCURRENCY, ssl=False)
     async with aiohttp.ClientSession(headers=headers, connector=connector) as session:
         fetched = await asyncio.gather(*[_fetch_if_needed(session, sem, it) for it in items])
@@ -379,25 +446,29 @@ async def _gather_texts(items: list[dict]) -> list[tuple[dict, str, str]]:
 
 
 def run_extraction_pipeline(items: list[dict] | None = None, cache_path: Path = CACHE_JSON) -> tuple[list[dict], int]:
-    targets = items if items is not None else load_targets()
-    if not targets:
-        return [], 0
+    is_custom_items = items is not None
+    if not is_custom_items:
+        bootstrap_eligibility_cache(cache_path)
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache: dict[str, dict] = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+    pending_slugs = set() if is_custom_items else fetch_pending_slugs_from_supabase(os.getenv("DATABASE_URL", "").strip())
+    targets = items if is_custom_items else load_targets(cache=cache, pending_slugs=pending_slugs)
+    if not targets:
+        return list(cache.values()), len(cache)
 
     hydrated = asyncio.run(_gather_texts(targets))
-    rules: list[dict] = []
+    batch_rules: list[dict] = []
     cache_hits = 0
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     gemini_calls = 0
-    max_gemini_per_run = int(os.getenv("MAX_GEMINI_CALLS_PER_RUN", "60"))
+    max_gemini_per_run = int(os.getenv("MAX_GEMINI_CALLS_PER_RUN", "14"))
 
     for it, txt, sha in hydrated:
-        if sha in cache:
+        if sha in cache and (cache[sha].get("extraction_method") == "hybrid" or not gemini_key or gemini_calls >= max_gemini_per_run):
             cached_rule = dict(cache[sha])
             cached_rule["cache_hit"] = True
-            rules.append(cached_rule)
+            batch_rules.append(cached_rule)
             cache_hits += 1
             continue
 
@@ -408,13 +479,25 @@ def run_extraction_pipeline(items: list[dict] | None = None, cache_path: Path = 
         if gemini_key and gemini_calls < max_gemini_per_run and len(txt) >= 120:
             rule = refine_with_gemini(rule, txt, api_key=gemini_key)
             gemini_calls += 1
+            time.sleep(0.5)
 
         rule["cache_hit"] = False
         cache[sha] = rule
-        rules.append(rule)
+        batch_rules.append(rule)
 
     cache_path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    return rules, cache_hits
+
+    if is_custom_items:
+        return batch_rules, cache_hits
+
+    # Monotonically emit all cached + newly extracted rules deduplicated by slug
+    by_slug: dict[str, dict] = {}
+    for r in cache.values():
+        if isinstance(r, dict) and r.get("slug"):
+            prev = by_slug.get(r["slug"])
+            if not prev or r.get("extraction_confidence", 0) >= prev.get("extraction_confidence", 0):
+                by_slug[r["slug"]] = r
+    return list(by_slug.values()), cache_hits
 
 
 def main() -> None:
@@ -424,7 +507,7 @@ def main() -> None:
         for r in rules:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     hybrid_cnt = sum(1 for r in rules if r.get("extraction_method") == "hybrid")
-    print(f"[extractor-v8] Extracted {len(rules)} rules (cache_hits={cache_hits}, hybrid_llm={hybrid_cnt}) -> {OUT_RULES_NDJSON}")
+    print(f"[extractor-v9] Total rules={len(rules)} (cache_hits={cache_hits}, hybrid_llm={hybrid_cnt}) -> {OUT_RULES_NDJSON}")
 
 
 if __name__ == "__main__":

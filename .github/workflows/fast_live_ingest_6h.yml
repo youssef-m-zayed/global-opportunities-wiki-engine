@@ -33,6 +33,9 @@ jobs:
           - nih_reporter
           - iati_datastore
           - cordis_eu
+          - euraxess_eu
+          - global_competitions_bounties
+          - university_rss_swarm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,6 +46,8 @@ jobs:
         continue-on-error: true
         env:
           PYTHONPATH: .
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+          V9_RELEASE_TAG: latest-planetary-v9
           GRANTS_GOV_MAX_ROWS: "15000"
           EU_TENDERS_MAX_PAGES: "50"
           DEVPOST_MAX_PAGES: "30"
@@ -51,6 +56,8 @@ jobs:
           RELIEFWEB_MAX_ROWS: "2000"
           UKRI_MAX_PAGES: "40"
           ARBEITNOW_MAX_PAGES: "12"
+          EURAXESS_PAGES_PER_RUN: "8"
+          BOUNTY_BATCH_SIZE: "200"
           RELIEFWEB_APPNAME: ${{ secrets.RELIEFWEB_APPNAME || 'youssef-global-opportunities-wiki' }}
           IATI_SUBSCRIPTION_KEY: ${{ secrets.IATI_SUBSCRIPTION_KEY || '' }}
         run: python connectors/${{ matrix.connector }}.py
@@ -59,6 +66,13 @@ jobs:
         with:
           name: fast-${{ matrix.connector }}
           path: data/raw/*.ndjson
+          if-no-files-found: ignore
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shard-state-${{ matrix.connector }}
+          path: state/shards/*.json
           if-no-files-found: ignore
           retention-days: 2
 
@@ -70,25 +84,73 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: fast-*
           path: data/raw
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-state-*
+          path: state/shards
           merge-multiple: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - name: Merge Stateful Crawl Checkpoints
+        env:
+          PYTHONPATH: .
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+          V9_RELEASE_TAG: latest-planetary-v9
+        run: python state/checkpoint_manager.py
       - name: Cumulative DuckDB Merge + Delta Feeds
         env:
           PYTHONPATH: .
           RELEASE_TAG: latest-planetary-v6
           HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
         run: python layer3_lakehouse/build_planetary_lakehouse.py
-      - name: Publish Cumulative Lakehouse to Hugging Face Datasets ($0 Unlimited)
+      - name: Golden-Record Cross-Source Clustering, Country Corridors & Lineage
+        env:
+          PYTHONPATH: .
+        run: python layer3_lakehouse/golden_record_engine.py
+      - name: Publish Cumulative Lakehouse + v9 Snapshots & State to Hugging Face Datasets
         continue-on-error: true
         env:
           PYTHONPATH: .
           HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
           HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
-        run: python layer3_lakehouse/publish_to_huggingface.py
+        run: |
+          python layer3_lakehouse/publish_to_huggingface.py
+          python - << 'PY'
+          import os
+          import shutil
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          token = os.getenv("HF_TOKEN", "").strip()
+          repo = os.getenv("HF_DATASET_REPO", "").strip()
+          if not token or not repo:
+              raise SystemExit(0)
+
+          api = HfApi(token=token)
+          api.create_repo(repo_id=repo, repo_type="dataset", exist_ok=True)
+          dt = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+          v9_stage = Path("data/lakehouse/_hf_v9_stage")
+          if v9_stage.exists():
+              shutil.rmtree(v9_stage)
+          v9_stage.mkdir(parents=True, exist_ok=True)
+          for f in Path("data/lakehouse/v9").glob("*.parquet"):
+              shutil.copy2(f, v9_stage / f.name)
+          snap_dir = v9_stage / f"snapshots/dt={dt}"
+          snap_dir.mkdir(parents=True, exist_ok=True)
+          gp = Path("data/lakehouse/v9/golden_opportunities.parquet")
+          if gp.exists():
+              shutil.copy2(gp, snap_dir / gp.name)
+          api.upload_folder(folder_path=str(v9_stage), repo_id=repo, repo_type="dataset", path_in_repo="v9", commit_message=f"chore(v9): golden lakehouse snapshot {dt}")
+          cp = Path("state/crawl_checkpoints.json")
+          if cp.exists():
+              api.upload_file(path_or_fileobj=str(cp), path_in_repo="state/crawl_checkpoints.json", repo_id=repo, repo_type="dataset", commit_message="chore(v9): persist stateful crawl checkpoints")
+          PY
       - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
         uses: softprops/action-gh-release@v2
         with:
@@ -102,6 +164,16 @@ jobs:
             data/out/facets.json
             data/out/new_today.json
             data/out/egypt_top_feed.json
+      - name: Publish v9 Golden Records, Corridors, Lineage & Checkpoints
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-planetary-v9
+          name: Latest Planetary v9 Distributed Stateful Lakehouse
+          files: |
+            data/lakehouse/v9/golden_opportunities.parquet
+            data/lakehouse/v9/country_corridors.parquet
+            docs/data/lineage_manifest.json
+            state/crawl_checkpoints.json
       - name: Sync Cumulative Parquet -> Supabase PostgreSQL (Stage 2)
         continue-on-error: true
         env:
