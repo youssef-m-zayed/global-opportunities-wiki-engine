@@ -29,6 +29,9 @@ jobs:
           - connectors/euraxess_eu.py
           - connectors/global_competitions_bounties.py
           - connectors/university_rss_swarm.py
+          - connectors/free_courses_open.py
+          - connectors/volunteering_youth.py
+          - connectors/challenge_gov_and_prizes.py
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

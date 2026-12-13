@@ -36,6 +36,10 @@ jobs:
           - euraxess_eu
           - global_competitions_bounties
           - university_rss_swarm
+          - free_courses_open
+          - volunteering_youth
+          - challenge_gov_and_prizes
+          - sitemap_scholarships
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

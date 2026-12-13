@@ -198,18 +198,34 @@ def classify_track(title: str, description: str = "", existing_track: str = "") 
     return existing_track or "general_opportunity"
 
 
-def classify_category_l1(track: str, title: str = "") -> str:
+SCHOLARSHIP_TITLE_RE = re.compile(r"\b(scholarship|scholarships|bursary|tuition waiver|undergraduate|master|doctoral|phd funding)\b", re.I)
+FELLOWSHIP_TITLE_RE = re.compile(r"\b(fellowship|fellowships|exchange|erasmus|summer school|residency|visiting)\b", re.I)
+COURSE_TITLE_RE = re.compile(r"\b(course|courses|mooc|opencourseware|bootcamp|certification|training|academy)\b", re.I)
+VOLUNTEER_TITLE_RE = re.compile(r"\b(volunteer|volunteering|solidarity corps|civic service|unv)\b", re.I)
+HACKATHON_TITLE_RE = re.compile(r"\b(hackathon|hackathons|olympiad|challenge|prize competition)\b", re.I)
+
+
+def classify_category_l1(track: str, title: str = "", description: str = "") -> str:
+    if track in ("research_funder_graph", "funder_and_aid_graph", "funder_graph"):
+        return "funder_graph"
+    if track in ("clinical_trial", "clinical_research_graph"):
+        return "research_clinical"
+
+    blob = f"{title or ''} {description or ''}"
+    if SCHOLARSHIP_TITLE_RE.search(blob):
+        return "scholarships"
+    if FELLOWSHIP_TITLE_RE.search(blob):
+        return "fellowships_exchanges"
+    if COURSE_TITLE_RE.search(blob):
+        return "courses_training"
+    if VOLUNTEER_TITLE_RE.search(blob):
+        return "volunteering_humanitarian"
+    if HACKATHON_TITLE_RE.search(blob):
+        return "hackathons_competitions"
+
     if track in CATEGORY_L1_MAP:
         return CATEGORY_L1_MAP[track]
-    low = (title or "").lower()
-    if "scholarship" in low or "tuition" in low:
-        return "scholarships"
-    if "fellowship" in low or "exchange" in low:
-        return "fellowships_exchanges"
-    if "hackathon" in low or "competition" in low or "prize" in low:
-        return "hackathons_competitions"
-    if "grant" in low or "funding" in low:
-        return "grants_funding"
+    low = blob.lower()
     if "intern" in low or "job" in low or "engineer" in low:
         return "jobs_internships"
     return "grants_funding"
@@ -352,7 +368,10 @@ def enrich_record(rec: dict) -> dict:
 
     track = classify_track(title, desc, rec.get("track", ""))
     explicit_cat = (rec.get("category_l1") or "").strip()
-    cat_l1 = explicit_cat if explicit_cat in CATEGORY_L1_MAP.values() else classify_category_l1(track, title)
+    if rec.get("source_provider") == "elite_wikidata_seed" and explicit_cat in CATEGORY_L1_MAP.values():
+        cat_l1 = explicit_cat
+    else:
+        cat_l1 = classify_category_l1(track, title, desc)
     funding_type = classify_funding_type(blob, rec.get("funding", ""))
     trust = score_domain_trust(url, int(rec.get("source_trust") or 75))
     fee_usd = float(rec.get("fee_usd") or 0.0)

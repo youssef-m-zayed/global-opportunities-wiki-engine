@@ -1,4 +1,4 @@
-"""Layer 4 (v8): Data Observability, Integrity & Quality Gate Monitor ($0)."""
+"""Layer 4 (v9): Data Observability, Category-Balance & Quality Gate Monitor ($0)."""
 import json
 import os
 from datetime import datetime, timezone
@@ -9,6 +9,25 @@ LIVE_V6_PARQUET = Path(os.getenv("LIVE_PARQUET_PATH", "data/lakehouse/live_oppor
 V7_DIR = Path(os.getenv("V7_LAKEHOUSE_DIR", "data/lakehouse/v7"))
 V8_DIR = Path(os.getenv("V8_LAKEHOUSE_DIR", "data/lakehouse/v8"))
 DQ_REPORT_JSON = Path(os.getenv("DQ_REPORT_JSON", "docs/data/dq_report.json"))
+
+CATEGORY_FLOORS = {
+    "scholarships": 500,
+    "fellowships_exchanges": 150,
+    "courses_training": 100,
+    "volunteering_humanitarian": 40,
+    "hackathons_competitions": 100,
+}
+
+ALL_8_CATEGORIES = (
+    "scholarships",
+    "fellowships_exchanges",
+    "grants_funding",
+    "jobs_internships",
+    "hackathons_competitions",
+    "volunteering_humanitarian",
+    "courses_training",
+    "research_clinical",
+)
 
 
 def evaluate_data_quality(
@@ -58,6 +77,8 @@ def evaluate_data_quality(
     expired_leaks = 0
     countries_covered = 0
     provider_diversity = 0
+    cat_counts: dict[str, int] = {c: 0 for c in ALL_8_CATEGORIES}
+
     if v6_parquet.exists():
         v6_row = con.execute(
             f"""
@@ -76,14 +97,34 @@ def evaluate_data_quality(
         countries_covered = int(v6_row[3] or 0)
         provider_diversity = int(v6_row[4] or 0)
 
+        cat_rows = con.execute(
+            f"SELECT category_l1, COUNT(*) FROM read_parquet('{v6_parquet.as_posix()}') GROUP BY 1"
+        ).fetchall()
+        for k, v in cat_rows:
+            if k in cat_counts:
+                cat_counts[str(k)] = int(v)
+
+    below_floor = [
+        {"category_l1": cat, "count": cat_counts.get(cat, 0), "min_floor": floor}
+        for cat, floor in CATEGORY_FLOORS.items()
+        if cat_counts.get(cat, 0) < floor
+    ]
+    balance_status = "BALANCED" if not below_floor else "IMBALANCED"
+
     graph_edges_count = 0
     if edges_pq.exists():
         graph_edges_count = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{edges_pq.as_posix()}')").fetchone()[0] or 0)
 
     duplicate_key_count = entity_dups + opp_dups
-    healthy = (expired_leaks == 0) and (duplicate_key_count == 0) and (total_entities > 0)
+    if expired_leaks > 0 or duplicate_key_count > 0 or total_entities == 0:
+        health_status = "DEGRADED"
+    elif total_live_opps >= 1000 and below_floor:
+        health_status = "IMBALANCED"
+    else:
+        health_status = "HEALTHY"
+
     report = {
-        "engine_version": "v8.0-planetary-intelligence",
+        "engine_version": "v9.0-planetary-intelligence",
         "checked_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "total_entities": total_entities,
         "total_live_opportunities": total_live_opps,
@@ -94,11 +135,17 @@ def evaluate_data_quality(
         "duplicate_key_count": duplicate_key_count,
         "countries_covered": countries_covered,
         "provider_diversity_count": provider_diversity,
-        "health_status": "HEALTHY" if healthy else "DEGRADED",
+        "category_balance": {
+            "status": balance_status,
+            "counts": cat_counts,
+            "floors": CATEGORY_FLOORS,
+            "below_floor": below_floor,
+        },
+        "health_status": health_status,
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"[dq-monitor-v8] status={report['health_status']} entities={total_entities} opps={total_live_opps} leaks={expired_leaks} dups={duplicate_key_count}")
+    print(f"[dq-monitor-v9] status={health_status} balance={balance_status} entities={total_entities} opps={total_live_opps} leaks={expired_leaks} dups={duplicate_key_count}")
     return report
 
 

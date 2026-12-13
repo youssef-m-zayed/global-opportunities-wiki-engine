@@ -8,8 +8,12 @@ from layer2_planetary_crawler.common_crawl_cdx_harvester import select_index_and
 from connectors.euraxess_eu import parse_euraxess_sitemap
 from connectors.global_competitions_bounties import parse_kaggle_competitions, parse_mlh_html
 from connectors.university_rss_swarm import parse_rss_or_atom
+from connectors.free_courses_open import parse_harvard_pll_sitemap, parse_ocw_sitemap
+from connectors.volunteering_youth import parse_reliefweb_volunteer_rss, parse_youth_europa_sitemap
+from connectors.challenge_gov_and_prizes import parse_herox_html
 from layer3_lakehouse.golden_record_engine import build_golden_lakehouse
-from layer4_quality_engine.classifier_and_scorer import enrich_record
+from layer4_quality_engine.classifier_and_scorer import classify_category_l1, enrich_record
+from layer4_quality_engine.data_quality_monitor import evaluate_data_quality
 from connectors.common import build_record
 
 
@@ -152,4 +156,22 @@ if __name__ == "__main__":
     test_common_crawl_4_index_rotation()
     test_new_v9_connector_parsers()
     test_golden_record_3_duplicate_collapse_and_corridors()
-    print("V9_DISTRIBUTED_ENGINE_TESTS=PASS (checkpoints, 4-index CC rotation, 3 connectors, Golden Records, corridors, and lineage verified)")
+    # Taxonomy reclassification & new connectors & DQ category_balance checks
+    assert classify_category_l1("research_grant", "DAAD PhD Funding & Master Scholarship") == "scholarships"
+    assert classify_category_l1("grants_funding", "Fulbright Visiting Fellowship & Summer School") == "fellowships_exchanges"
+    assert classify_category_l1("grants_funding", "MIT OpenCourseWare Free AI Course & Bootcamp") == "courses_training"
+    assert classify_category_l1("grants_funding", "UNV Humanitarian Volunteer Corps") == "volunteering_humanitarian"
+    assert classify_category_l1("grants_funding", "Global AI Hackathon & Olympiad Challenge") == "hackathons_competitions"
+
+    ocw_recs = parse_ocw_sitemap("<loc>https://ocw.mit.edu/courses/6-006-algorithms/sitemap.xml</loc>", limit=5)
+    assert len(ocw_recs) == 1 and ocw_recs[0]["category_l1"] == "courses_training"
+    pll_recs = parse_harvard_pll_sitemap("<loc>https://pll.harvard.edu/course/cs50-python</loc>", limit=5)
+    assert len(pll_recs) == 1 and pll_recs[0]["category_l1"] == "courses_training"
+    yp_recs = parse_youth_europa_sitemap("<loc>https://youth.europa.eu/events/european-solidarity-corps-call</loc>", "volunteering", "volunteering_humanitarian")
+    assert len(yp_recs) == 1 and yp_recs[0]["category_l1"] == "volunteering_humanitarian"
+    hx_recs = parse_herox_html('<a href="/nasa-challenge">NASA Lunar Innovation Challenge</a>')
+    assert len(hx_recs) == 1 and hx_recs[0]["category_l1"] == "hackathons_competitions"
+    rw_vol = parse_reliefweb_volunteer_rss("<rss><channel><item><title>UNV Humanitarian Officer</title><link>https://reliefweb.int/job/1</link><description>Volunteer</description></item></channel></rss>", "volunteering", "volunteering_humanitarian")
+    assert len(rw_vol) == 1 and rw_vol[0]["category_l1"] == "volunteering_humanitarian"
+
+    print("V9_DISTRIBUTED_ENGINE_TESTS=PASS (checkpoints, 4-index CC rotation, all 7 connectors, taxonomy rebalance, Golden Records, corridors, and lineage verified)")

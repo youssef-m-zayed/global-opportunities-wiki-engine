@@ -248,7 +248,17 @@ def build_lakehouse() -> None:
             COALESCE(id, dedup_key) AS id,
             COALESCE(source_provider, 'legacy') AS source_provider,
             COALESCE(opportunity_name, 'Untitled Opportunity') AS opportunity_name,
-            COALESCE(category_l1, 'grants_funding') AS category_l1,
+            CASE
+                WHEN category_l1 = 'funder_graph' THEN 'funder_graph'
+                WHEN COALESCE(source_provider, '') = 'elite_wikidata_seed' AND category_l1 IS NOT NULL THEN category_l1
+                WHEN COALESCE(category_l1, '') = 'research_clinical' AND COALESCE(track, '') IN ('clinical_trial', 'clinical_research_graph') THEN 'research_clinical'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(scholarship|scholarships|bursary|tuition waiver|undergraduate|master|doctoral|phd funding)\b') THEN 'scholarships'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(fellowship|fellowships|exchange|erasmus|summer school|residency|visiting)\b') THEN 'fellowships_exchanges'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(course|courses|mooc|opencourseware|bootcamp|certification|training|academy)\b') THEN 'courses_training'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(volunteer|volunteering|solidarity corps|civic service|unv)\b') THEN 'volunteering_humanitarian'
+                WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\b(hackathon|hackathons|olympiad|challenge|prize competition)\b') THEN 'hackathons_competitions'
+                ELSE COALESCE(category_l1, 'grants_funding')
+            END AS category_l1,
             COALESCE(track, 'other') AS track,
             COALESCE(fields_of_study, 'all_fields') AS fields_of_study,
             COALESCE(apply_with, 'Official Portal') AS apply_with,
