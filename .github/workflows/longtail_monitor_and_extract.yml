@@ -1,4 +1,4 @@
-name: v7 Long-Tail Monitor + Deep Eligibility Extractor + Wikidata Export (Daily $0)
+name: v8 Planetary Opportunity Intelligence Engine (Daily $0)
 
 on:
   schedule:
@@ -9,11 +9,11 @@ permissions:
   contents: write
 
 concurrency:
-  group: "wikidata-v7-monitor"
+  group: "wikidata-v8-intelligence"
   cancel-in-progress: false
 
 jobs:
-  longtail_monitor_and_extract:
+  planetary_intelligence_v8:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,25 +21,55 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
-      - name: 1. Run Long-Tail Change Detector (64+ Tier-1 Programs)
+      - name: 1. Validate 500+ Elite Program Seeds
         env:
           PYTHONPATH: .
-          LONGTAIL_CONCURRENCY: "15"
-          LONGTAIL_TIMEOUT_SEC: "15"
+        run: python seeds/seed_validator.py
+      - name: 2. Run Long-Tail Change Detector
+        env:
+          PYTHONPATH: .
+          LONGTAIL_CONCURRENCY: "20"
+          LONGTAIL_TIMEOUT_SEC: "12"
+          LONGTAIL_MAX_PROGRAMS: "300"
         run: python layer2_longtail_monitor/change_detector.py
-      - name: 2. Run Deep Full-Page Structured Eligibility Extractor
+      - name: 3. Run Deep 1-Hop HTML + PDF Crawler
+        env:
+          PYTHONPATH: .
+          DEEP_CRAWL_CONCURRENCY: "12"
+          DEEP_CRAWL_TIMEOUT_SEC: "12"
+          DEEP_CRAWL_MAX_PROGRAMS: "150"
+        run: python layer2_deep_extractor/deep_crawler.py
+      - name: 4. Run Tier-2 Hybrid Eligibility Extractor (Regex + Gemini + SHA-256 Cache)
         env:
           PYTHONPATH: .
           EXTRACTOR_CONCURRENCY: "12"
-          EXTRACTOR_TIMEOUT_SEC: "15"
+          EXTRACTOR_TIMEOUT_SEC: "12"
+          MAX_GEMINI_CALLS_PER_RUN: "40"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
         run: python layer2_deep_extractor/eligibility_extractor.py
-      - name: 3. Export Multi-Table Wikidata Parquet (4 Tables) + JSON-LD
+      - name: 5. Export Multi-Table Wikidata Parquet + JSON-LD
         env:
           PYTHONPATH: .
-          V7_RELEASE_TAG: latest-planetary-v7
+          V7_RELEASE_TAG: latest-planetary-v8
         run: python layer3_lakehouse/export_wikidata_parquet.py
-      - name: 4. Publish v7 Parquet Lakehouse to Hugging Face Datasets (v7/ folder)
+      - name: 6. Run Knowledge Graph Entity Resolver & Predictive Calendar
+        env:
+          PYTHONPATH: .
+        run: python layer3_lakehouse/entity_resolver.py
+      - name: 7. Run Data Quality & Observability Gate
+        env:
+          PYTHONPATH: .
+        run: python layer4_quality_engine/data_quality_monitor.py
+      - name: 8. Sync Knowledge Graph & pgvector Embeddings to Supabase
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+          EMBED_BATCH_LIMIT: "60"
+          UPSERT_OPP_LIMIT: "500"
+        run: python layer4_quality_engine/embed_and_sync.py
+      - name: 9. Publish v8 Parquet Lakehouse to Hugging Face Datasets (v8/ folder)
         continue-on-error: true
         env:
           PYTHONPATH: .
@@ -48,36 +78,48 @@ jobs:
         run: |
           python - << 'PY'
           import os
+          import shutil
           from pathlib import Path
           from huggingface_hub import HfApi
 
           token = os.getenv("HF_TOKEN", "").strip()
           repo = os.getenv("HF_DATASET_REPO", "").strip()
-          v7_dir = Path("data/lakehouse/v7")
-          if not token or not repo or not v7_dir.exists():
-              print("[INFO] HF_TOKEN/HF_DATASET_REPO unset or v7 dir missing; skipping HF upload.")
+          if not token or not repo:
+              print("[INFO] HF_TOKEN/HF_DATASET_REPO unset; skipping HF upload.")
               raise SystemExit(0)
+
+          stage_dir = Path("data/lakehouse/_hf_v8_stage")
+          if stage_dir.exists():
+              shutil.rmtree(stage_dir)
+          stage_dir.mkdir(parents=True, exist_ok=True)
+          for src_dir in (Path("data/lakehouse/v7"), Path("data/lakehouse/v8")):
+              if src_dir.exists():
+                  for pq in src_dir.glob("*.parquet"):
+                      shutil.copy2(pq, stage_dir / pq.name)
 
           api = HfApi(token=token)
           api.create_repo(repo_id=repo, repo_type="dataset", exist_ok=True)
           api.upload_folder(
-              folder_path=str(v7_dir),
+              folder_path=str(stage_dir),
               repo_id=repo,
               repo_type="dataset",
-              path_in_repo="v7",
-              commit_message="chore(v7): automated daily wikidata parquet snapshot",
+              path_in_repo="v8",
+              commit_message="chore(v8): automated planetary intelligence parquet snapshot",
           )
-          print(f"[OK] Uploaded v7 Parquet tables -> https://huggingface.co/datasets/{repo}/tree/main/v7")
+          print(f"[OK] Uploaded v8 Parquet tables -> https://huggingface.co/datasets/{repo}/tree/main/v8")
           PY
-      - name: 5. Publish v7 Parquet + JSON-LD to GitHub Releases (latest-planetary-v7)
+      - name: 10. Publish v8 Artifacts to GitHub Releases (latest-planetary-v8)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-planetary-v7
-          name: Latest Planetary v7 Wikidata Knowledge Graph
+          tag_name: latest-planetary-v8
+          name: Latest Planetary v8 Intelligence Engine
           files: |
             data/lakehouse/v7/organizations.parquet
             data/lakehouse/v7/program_entities.parquet
             data/lakehouse/v7/program_cycles.parquet
             data/lakehouse/v7/eligibility_rules.parquet
+            data/lakehouse/v8/master_graph_edges.parquet
             docs/data/entities_jsonld.json
             docs/data/v7_stats.json
+            docs/data/predictive_calendar.json
+            docs/data/dq_report.json

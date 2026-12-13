@@ -1,22 +1,25 @@
-"""Layer 2 (v7): Deep Full-Page Structured Eligibility & Benefit Extractor ($0 Hybrid)."""
+"""Layer 2 (v8): Hybrid Deep Eligibility & Benefit Extractor (Tier-1 Regex + Tier-2 Gemini + SHA-256 Cache)."""
 import asyncio
 import hashlib
 import json
 import os
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 import aiohttp
 import requests
 from bs4 import BeautifulSoup
 
+DEEP_CRAWL_NDJSON = Path(os.getenv("DEEP_CRAWL_OUT_NDJSON", "data/out/deep_crawled_texts.ndjson"))
 CHANGES_NDJSON = Path(os.getenv("LONGTAIL_CHANGES_NDJSON", "data/out/longtail_changes.ndjson"))
 ELITE_NDJSON = Path(os.getenv("ELITE_RAW_NDJSON", "data/raw/layer2_longtail_elite.ndjson"))
+CACHE_JSON = Path(os.getenv("ELIGIBILITY_CACHE_JSON", "data/cache/eligibility_cache.json"))
 OUT_RULES_NDJSON = Path(os.getenv("V7_RULES_NDJSON", "data/out/v7_eligibility_rules.ndjson"))
+
 CONCURRENCY = int(os.getenv("EXTRACTOR_CONCURRENCY", "12"))
 TIMEOUT_SEC = int(os.getenv("EXTRACTOR_TIMEOUT_SEC", "15"))
 MAX_RECORDS = int(os.getenv("EXTRACTOR_MAX_RECORDS", "0"))  # 0 = all
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 DOC_PATTERNS = [
     ("transcript", ("academic transcript", "official transcript", "transcripts")),
@@ -29,6 +32,46 @@ DOC_PATTERNS = [
     ("language_certificate", ("ielts", "toefl", "english proficiency certificate", "medium of instruction")),
     ("degree_certificate", ("degree certificate", "diploma", "graduation certificate", "bachelor's certificate")),
 ]
+
+GEMINI_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "eligible_iso2_allow": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "eligible_iso2_deny": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "min_age": {"type": "INTEGER", "nullable": True},
+        "max_age": {"type": "INTEGER", "nullable": True},
+        "allowed_current_degrees": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "target_degrees": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "min_gpa_percent": {"type": "NUMBER", "nullable": True},
+        "english_test_policy": {"type": "STRING"},
+        "min_ielts_score": {"type": "NUMBER", "nullable": True},
+        "tuition_pct": {"type": "INTEGER", "nullable": True},
+        "monthly_stipend_usd": {"type": "INTEGER", "nullable": True},
+        "flights_covered": {"type": "BOOLEAN"},
+        "housing_covered": {"type": "BOOLEAN"},
+        "visa_covered": {"type": "BOOLEAN"},
+        "health_insurance_covered": {"type": "BOOLEAN"},
+        "required_documents": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "evidence_quotes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "field": {"type": "STRING"},
+                    "quote": {"type": "STRING"},
+                },
+                "required": ["field", "quote"],
+            },
+        },
+        "extraction_confidence": {"type": "NUMBER"},
+    },
+    "required": [
+        "eligible_iso2_allow",
+        "english_test_policy",
+        "evidence_quotes",
+        "extraction_confidence",
+    ],
+}
 
 
 def html_to_clean_text(html: str) -> str:
@@ -50,6 +93,7 @@ def extract_eligibility_from_text(
     title: str = "",
     slug: str = "",
     cycle_label: str = "2026-2027",
+    content_sha256: str = "",
 ) -> dict:
     clean = re.sub(r"\s+", " ", text or "").strip()
     low = clean.lower()
@@ -61,7 +105,6 @@ def extract_eligibility_from_text(
             if q:
                 quotes.append({"field": field, "quote": q})
 
-    # 1. Age bounds
     min_age = max_age = None
     m_range = re.search(r"\b(?:aged?|between)\s+(\d{2})\s*(?:-|to|and)\s*(\d{2})\s*(?:years?)?\b", low)
     if m_range:
@@ -80,7 +123,6 @@ def extract_eligibility_from_text(
             min_age = int(m_min.group(1))
             add_quote("min_age", m_min)
 
-    # 2. GPA percent (direct % or /4.0 scale)
     min_gpa = None
     m_gpa_pct = re.search(r"(?:gpa|grade|average)[^.]{0,30}?(\d{2}(?:\.\d+)?)\s*%", low)
     if m_gpa_pct:
@@ -96,7 +138,6 @@ def extract_eligibility_from_text(
                 min_gpa = round((val / 4.0) * 100.0, 2)
                 add_quote("min_gpa_percent", m_gpa_4)
 
-    # 3. English test policy & min IELTS score
     english_policy = "varies"
     min_ielts = None
     m_ielts = re.search(r"\bielts\b[^.]{0,25}?([45678]\.\d|[5678])\b", low)
@@ -124,7 +165,6 @@ def extract_eligibility_from_text(
     elif "toefl required" in low:
         english_policy = "toefl_required"
 
-    # 4. Degrees (current vs target)
     target_degrees: list[str] = []
     for deg, kws in [
         ("bachelor", ("bachelor", "undergraduate")),
@@ -147,7 +187,6 @@ def extract_eligibility_from_text(
     if not allowed_current:
         allowed_current = ["open_any"]
 
-    # 5. Financials & benefits
     tuition_pct = None
     m_full = re.search(r"\b(full(?:y)?[- ]funded|100%\s*tuition|full tuition(?: waiver| coverage)?)\b", low)
     m_part = re.search(r"(\d{2})%\s*tuition", low)
@@ -172,11 +211,8 @@ def extract_eligibility_from_text(
     housing_covered = bool(re.search(r"\b(accommodation|housing|dormitory|lodging|living allowance)\b", low))
     visa_covered = bool(re.search(r"\b(visa fee|visa expenses|visa support|residence permit fee)\b", low))
     health_covered = bool(re.search(r"\b(health insurance|medical insurance)\b", low))
-
-    # 6. Required documents
     req_docs = [doc for doc, kws in DOC_PATTERNS if any(k in low for k in kws)]
 
-    # 7. Eligibility ISO2 allow/deny
     allow_iso2 = ["ALL"] if any(k in low for k in ("all nationalities", "worldwide", "international students", "any country", "global")) else ["VERIFY"]
     if "egypt" in low and "EG" not in allow_iso2:
         allow_iso2 = ["EG"] if allow_iso2 == ["VERIFY"] else allow_iso2
@@ -193,14 +229,16 @@ def extract_eligibility_from_text(
         len(req_docs) >= 2,
     ])
     confidence = round(min(0.95, 0.35 + populated_signals * 0.08), 2)
-
+    c_sha = content_sha256 or hashlib.sha256(clean.encode("utf-8")).hexdigest()
     rule_id = hashlib.sha256(f"{slug}|{url}|{cycle_label}".encode("utf-8")).hexdigest()[:20]
+
     return {
         "rule_id": f"rule_{rule_id}",
         "slug": slug or hashlib.md5(url.encode("utf-8")).hexdigest()[:12],
         "cycle_label": cycle_label,
         "target_url": url,
         "opportunity_name": title,
+        "content_sha256": c_sha,
         "eligible_iso2_allow": allow_iso2,
         "eligible_iso2_deny": deny_iso2,
         "min_age": min_age,
@@ -235,60 +273,86 @@ def extract_eligibility_from_html(
     return extract_eligibility_from_text(text, url=url, title=title, slug=slug, cycle_label=cycle_label)
 
 
-def refine_with_gemini(rule: dict, page_text: str) -> dict:
-    if not GEMINI_API_KEY or not page_text:
+def refine_with_gemini(rule: dict, page_text: str, api_key: str = "") -> dict:
+    key = (api_key or os.getenv("GEMINI_API_KEY", "")).strip()
+    if not key or not page_text or len(page_text) < 80:
         return rule
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+
+    primary_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+    models_to_try = list(dict.fromkeys([primary_model, "gemini-flash-latest", "gemini-2.5-flash"]))
     prompt = (
-        "Extract structured scholarship eligibility JSON from the text below. "
-        "Only update fields that are explicitly supported by verbatim quotes in evidence_quotes. "
-        f"Baseline JSON: {json.dumps(rule)}\n\nPage Text:\n{page_text[:10000]}"
+        "You are a strict scholarship eligibility extraction engine. "
+        "Update the baseline JSON using ONLY facts explicitly present in the provided Page Text. "
+        "Include verbatim substrings in evidence_quotes for every non-null/non-default claim. "
+        "english_test_policy must be one of: not_required, moi_accepted, waived_at_application, ielts_required, toefl_required, varies.\n\n"
+        f"Baseline JSON: {json.dumps(rule)}\n\nPage Text:\n{page_text[:12000]}"
     )
-    try:
-        resp = requests.post(
-            endpoint,
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "application/json"},
-            },
-            timeout=25,
-        )
-        if resp.status_code == 200:
-            raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(raw_json)
-            if isinstance(parsed, dict) and parsed.get("evidence_quotes"):
-                rule.update({k: v for k, v in parsed.items() if k in rule and v is not None})
-                rule["extraction_method"] = "hybrid"
-    except Exception:
-        pass
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": GEMINI_RESPONSE_SCHEMA,
+            "temperature": 0.1,
+        },
+    }
+
+    for model_name in models_to_try:
+        endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}"
+        for attempt in range(3):
+            try:
+                resp = requests.post(endpoint, json=payload, timeout=25)
+                if resp.status_code == 200:
+                    raw_json = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    parsed = json.loads(raw_json)
+                    if isinstance(parsed, dict) and parsed.get("evidence_quotes"):
+                        allowed_keys = set(GEMINI_RESPONSE_SCHEMA["properties"].keys())
+                        for k, v in parsed.items():
+                            if k in allowed_keys and v is not None:
+                                rule[k] = v
+                        rule["extraction_method"] = "hybrid"
+                        rule["extraction_confidence"] = round(
+                            max(float(rule.get("extraction_confidence") or 0.5), float(parsed.get("extraction_confidence") or 0.75)),
+                            2,
+                        )
+                    return rule
+                if resp.status_code == 404:
+                    break
+                if resp.status_code in (429, 503):
+                    time.sleep(2 ** (attempt + 1))
+                    continue
+                break
+            except Exception:
+                time.sleep(1.5)
     return rule
 
 
-async def _fetch_and_extract(session: aiohttp.ClientSession, sem: asyncio.Semaphore, item: dict) -> dict:
+async def _fetch_if_needed(session: aiohttp.ClientSession, sem: asyncio.Semaphore, item: dict) -> tuple[str, str]:
+    combined = (item.get("combined_text") or "").strip()
+    if combined:
+        return combined, item.get("content_sha256") or hashlib.sha256(combined.encode("utf-8")).hexdigest()
     url = (item.get("target_url") or item.get("official_url") or "").strip()
-    title = item.get("canonical_name") or item.get("opportunity_name") or ""
-    slug = item.get("slug") or (item.get("id", "").removeprefix("ELITE-").lower())
     if not url:
-        return extract_eligibility_from_text(item.get("description", ""), url="", title=title, slug=slug)
+        desc = item.get("description", "")
+        return desc, hashlib.sha256(desc.encode("utf-8")).hexdigest()
 
     async with sem:
         try:
             async with session.get(url, allow_redirects=True, timeout=TIMEOUT_SEC) as resp:
                 if resp.status < 400:
                     html = await resp.text(errors="ignore")
-                    text = html_to_clean_text(html)
-                    rule = extract_eligibility_from_text(text, url=url, title=title, slug=slug)
-                    return refine_with_gemini(rule, text)
+                    txt = html_to_clean_text(html)
+                    return txt, hashlib.sha256(txt.encode("utf-8")).hexdigest()
         except Exception:
             pass
-    return extract_eligibility_from_text(item.get("description", ""), url=url, title=title, slug=slug)
+    desc = item.get("description", "")
+    return desc, hashlib.sha256(desc.encode("utf-8")).hexdigest()
 
 
 def load_targets() -> list[dict]:
     items: list[dict] = []
     seen_urls: set[str] = set()
-    for path in (CHANGES_NDJSON, ELITE_NDJSON):
-        if not path.exists():
+    for path in (DEEP_CRAWL_NDJSON, CHANGES_NDJSON, ELITE_NDJSON):
+        if not path.exists() or path.stat().st_size == 0:
             continue
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
@@ -305,28 +369,62 @@ def load_targets() -> list[dict]:
     return items[:MAX_RECORDS] if MAX_RECORDS > 0 else items
 
 
-async def run_extractor_async(items: list[dict]) -> list[dict]:
+async def _gather_texts(items: list[dict]) -> list[tuple[dict, str, str]]:
     sem = asyncio.Semaphore(CONCURRENCY)
-    headers = {"User-Agent": "GlobalOpportunitiesWikiExtractor/7.0 (+https://github.com/youssef-m-zayed/global-opportunities-wiki-engine)"}
+    headers = {"User-Agent": "GlobalOpportunitiesWikiExtractor/8.0 (+https://github.com/youssef-m-zayed/global-opportunities-wiki-engine)"}
     connector = aiohttp.TCPConnector(limit=CONCURRENCY, ssl=False)
     async with aiohttp.ClientSession(headers=headers, connector=connector) as session:
-        return await asyncio.gather(*[_fetch_and_extract(session, sem, it) for it in items])
+        fetched = await asyncio.gather(*[_fetch_if_needed(session, sem, it) for it in items])
+    return [(it, txt, sha) for it, (txt, sha) in zip(items, fetched)]
+
+
+def run_extraction_pipeline(items: list[dict] | None = None, cache_path: Path = CACHE_JSON) -> tuple[list[dict], int]:
+    targets = items if items is not None else load_targets()
+    if not targets:
+        return [], 0
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache: dict[str, dict] = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+
+    hydrated = asyncio.run(_gather_texts(targets))
+    rules: list[dict] = []
+    cache_hits = 0
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+    gemini_calls = 0
+    max_gemini_per_run = int(os.getenv("MAX_GEMINI_CALLS_PER_RUN", "60"))
+
+    for it, txt, sha in hydrated:
+        if sha in cache:
+            cached_rule = dict(cache[sha])
+            cached_rule["cache_hit"] = True
+            rules.append(cached_rule)
+            cache_hits += 1
+            continue
+
+        url = (it.get("target_url") or it.get("official_url") or "").strip()
+        title = it.get("canonical_name") or it.get("opportunity_name") or ""
+        slug = it.get("slug") or it.get("id", "").removeprefix("ELITE-").lower()
+        rule = extract_eligibility_from_text(txt, url=url, title=title, slug=slug, content_sha256=sha)
+        if gemini_key and gemini_calls < max_gemini_per_run and len(txt) >= 120:
+            rule = refine_with_gemini(rule, txt, api_key=gemini_key)
+            gemini_calls += 1
+
+        rule["cache_hit"] = False
+        cache[sha] = rule
+        rules.append(rule)
+
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    return rules, cache_hits
 
 
 def main() -> None:
-    targets = load_targets()
-    if not targets:
-        print("[extractor-v7] No targets found; writing empty rules file.")
-        OUT_RULES_NDJSON.parent.mkdir(parents=True, exist_ok=True)
-        OUT_RULES_NDJSON.write_text("", encoding="utf-8")
-        return
-
-    rules = asyncio.run(run_extractor_async(targets))
+    rules, cache_hits = run_extraction_pipeline()
     OUT_RULES_NDJSON.parent.mkdir(parents=True, exist_ok=True)
     with OUT_RULES_NDJSON.open("w", encoding="utf-8") as fh:
         for r in rules:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"[extractor-v7] Extracted {len(rules)} eligibility rule records -> {OUT_RULES_NDJSON}")
+    hybrid_cnt = sum(1 for r in rules if r.get("extraction_method") == "hybrid")
+    print(f"[extractor-v8] Extracted {len(rules)} rules (cache_hits={cache_hits}, hybrid_llm={hybrid_cnt}) -> {OUT_RULES_NDJSON}")
 
 
 if __name__ == "__main__":
