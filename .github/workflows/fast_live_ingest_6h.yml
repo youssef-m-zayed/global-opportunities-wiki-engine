@@ -40,6 +40,9 @@ jobs:
           - volunteering_youth
           - challenge_gov_and_prizes
           - sitemap_scholarships
+          - telegram_public_channels
+          - global_aggregators_swarm
+          - reddit_github_opportunities
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -151,9 +154,9 @@ jobs:
           if gp.exists():
               shutil.copy2(gp, snap_dir / gp.name)
           api.upload_folder(folder_path=str(v9_stage), repo_id=repo, repo_type="dataset", path_in_repo="v9", commit_message=f"chore(v9): golden lakehouse snapshot {dt}")
-          cp = Path("state/crawl_checkpoints.json")
-          if cp.exists():
-              api.upload_file(path_or_fileobj=str(cp), path_in_repo="state/crawl_checkpoints.json", repo_id=repo, repo_type="dataset", commit_message="chore(v9): persist stateful crawl checkpoints")
+          for cf in (Path("state/crawl_checkpoints.json"), Path("data/cache/url_unwrap_cache.json")):
+              if cf.exists():
+                  api.upload_file(path_or_fileobj=str(cf), path_in_repo=f"state/{cf.name}", repo_id=repo, repo_type="dataset", commit_message=f"chore(v12): persist {cf.name}")
           PY
       - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
         uses: softprops/action-gh-release@v2
@@ -162,6 +165,7 @@ jobs:
           name: Latest Planetary v6 Cumulative Lakehouse Snapshot
           files: |
             data/lakehouse/live_opportunities.parquet
+            data/lakehouse/archive_cycles.parquet
             data/lakehouse/funder_and_award_graph.parquet
             data/out/map_counts.json
             data/out/stats.json
@@ -176,8 +180,10 @@ jobs:
           files: |
             data/lakehouse/v9/golden_opportunities.parquet
             data/lakehouse/v9/country_corridors.parquet
+            data/lakehouse/archive_cycles.parquet
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
+            data/cache/url_unwrap_cache.json
       - name: Sync Delta Parquet + 25K Hot Tier -> Supabase PostgreSQL (v11)
         continue-on-error: true
         env:

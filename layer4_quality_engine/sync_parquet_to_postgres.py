@@ -32,6 +32,26 @@ def get_db_size_mb(cur) -> float:
     return round(float(cur.fetchone()[0] or 0.0), 2)
 
 
+def prune_stale_hot_opportunities(cur) -> int:
+    """Prune stale expired/closed non-core non-Egypt low-score rows (>30d past deadline) from Hot Storage (<380 MB)."""
+    cur.execute(
+        """
+        DELETE FROM public.opportunities
+        WHERE (
+            status = 'expired'
+            OR (deadline_iso IS NOT NULL AND deadline_iso < CURRENT_DATE - INTERVAL '30 days')
+        )
+          AND LOWER(COALESCE(egypt_eligible, '')) <> 'yes'
+          AND COALESCE(opportunity_score, 0) < 85
+          AND category_l1 NOT IN (
+              'scholarships', 'fellowships_exchanges', 'courses_training',
+              'hackathons_competitions', 'volunteering_humanitarian'
+          );
+        """
+    )
+    return max(0, int(cur.rowcount or 0))
+
+
 def _to_pg_array(val) -> list[str]:
     if val is None:
         return []
@@ -117,6 +137,7 @@ def sync_to_postgres(
         "master_graph_edges": 0,
         "opportunities_delta_upserted": 0,
         "opportunities_unchanged_skipped": 0,
+        "hot_pruned_stale": 0,
         "halted_by_storage_guard": False,
         "db_size_mb": 0.0,
     }
@@ -125,6 +146,8 @@ def sync_to_postgres(
         with pg.cursor() as cur:
             db_mb = get_db_size_mb(cur)
             print(f"[sync-v10] Initial Supabase DB size: {db_mb:.2f} MB (guard cap={MAX_DB_MB:.0f} MB)")
+            stats["hot_pruned_stale"] = prune_stale_hot_opportunities(cur)
+            pg.commit()
 
             # 1. Sync 100% of Knowledge Graph tables
             orgs_pq = v7_dir / "organizations.parquet"

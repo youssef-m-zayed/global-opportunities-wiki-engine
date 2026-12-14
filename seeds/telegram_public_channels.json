@@ -1,0 +1,32 @@
+{
+  "version": "v12",
+  "verified_http_200_channels": [
+    {"handle": "opportunitiesforyouth", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "opportunitydesk", "region": "Global", "language": "en", "category_hint": "fellowships_exchanges"},
+    {"handle": "scholarshipsforstudents", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "scholarshippositions", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "youthopportunities", "region": "Global", "language": "en", "category_hint": "fellowships_exchanges"},
+    {"handle": "remoteok", "region": "Global", "language": "en", "category_hint": "jobs_internships"},
+    {"handle": "scholarshipscorner", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "fullyfunded_scholarships", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "erasmus_mundus", "region": "Europe", "language": "en", "category_hint": "scholarships"},
+    {"handle": "min7a", "region": "MENA", "language": "ar", "category_hint": "scholarships"},
+    {"handle": "truescho", "region": "MENA", "language": "ar", "category_hint": "scholarships"},
+    {"handle": "edraak", "region": "MENA", "language": "ar", "category_hint": "courses_training"},
+    {"handle": "arab_scholarships", "region": "MENA", "language": "ar", "category_hint": "scholarships"},
+    {"handle": "tech_internships", "region": "Global", "language": "en", "category_hint": "jobs_internships"},
+    {"handle": "free_courses_udemy", "region": "Global", "language": "en", "category_hint": "courses_training"},
+    {"handle": "python_courses", "region": "Global", "language": "en", "category_hint": "courses_training"},
+    {"handle": "scholarships_world", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "phd_positions", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "github_trending", "region": "Global", "language": "en", "category_hint": "hackathons_competitions"},
+    {"handle": "scholarshiproar", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "scholarshipregion", "region": "Africa", "language": "en", "category_hint": "scholarships"},
+    {"handle": "ml_courses", "region": "Global", "language": "en", "category_hint": "courses_training"},
+    {"handle": "jobs_in_egypt", "region": "MENA", "language": "ar", "category_hint": "jobs_internships"},
+    {"handle": "studyabroad_guide", "region": "Global", "language": "en", "category_hint": "scholarships"},
+    {"handle": "hackathons", "region": "Global", "language": "en", "category_hint": "hackathons_competitions"},
+    {"handle": "youthopportunitieshub", "region": "Global", "language": "en", "category_hint": "fellowships_exchanges"},
+    {"handle": "brightscholarship", "region": "Global", "language": "en", "category_hint": "scholarships"}
+  ]
+}

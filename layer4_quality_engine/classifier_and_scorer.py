@@ -3,6 +3,7 @@ import hashlib
 import re
 from datetime import date, datetime, timezone
 from urllib.parse import urlparse
+from layer2_deep_extractor.official_url_unwrapper import classify_provenance_tier
 
 TRACK_RULES = [
     ("degree_scholarship", ("scholarship", "bachelor", "master", "phd", "doctoral", "tuition", "stipend", "undergraduate", "postgraduate", "bursary")),
@@ -534,7 +535,10 @@ def enrich_record(rec: dict) -> dict:
     rec["status"] = status
     rec["funder_domain"] = extract_domain(url)
     rec["source_trust"] = trust
-    rec["opportunity_score"] = compute_opportunity_score(
+    prov_tier = rec.get("provenance_tier") or classify_provenance_tier(url, bool(rec.get("discovery_source")))
+    rec["provenance_tier"] = prov_tier
+    rec["discovery_source"] = rec.get("discovery_source") or url
+    opp_score = compute_opportunity_score(
         trust,
         funding_type,
         zero_barrier,
@@ -542,5 +546,8 @@ def enrich_record(rec: dict) -> dict:
         is_clinical=is_clinical,
         restricted_domestic=restricted_dom,
     )
+    if prov_tier == "TIER_3_COMMUNITY_LEAD":
+        opp_score = min(opp_score, 60)
+    rec["opportunity_score"] = opp_score
     rec["simhash64"] = compute_simhash64(f"{title} {iso2} {cat_l1}")
     return rec

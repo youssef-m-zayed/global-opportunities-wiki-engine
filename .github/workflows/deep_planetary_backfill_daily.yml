@@ -32,6 +32,8 @@ jobs:
           - connectors/free_courses_open.py
           - connectors/volunteering_youth.py
           - connectors/challenge_gov_and_prizes.py
+          - connectors/ror_wikidata_harvester.py
+          - connectors/country_sovereign_swarm.py
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,6 +44,8 @@ jobs:
         continue-on-error: true
         env:
           PYTHONPATH: .
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+          V9_RELEASE_TAG: latest-planetary-v9
           GRANTS_XML_MAX_ROWS: "250000"
           OPENALEX_MAX_FUNDERS: "35000"
           OPENALEX_MAX_INSTITUTIONS: "50000"
@@ -50,12 +54,21 @@ jobs:
           WORLDBANK_MAX_ROWS: "25000"
           SITEMAP_MAX_URLS_PER_SITE: "150"
           SITEMAP_MAX_FETCH_HTML: "40"
+          ROR_PAGES_PER_RUN: "15"
+          SOVEREIGN_COUNTRIES_PER_RUN: "20"
         run: python ${{ matrix.script }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: deep-bulk-${{ strategy.job-index }}
           path: data/raw/*.ndjson
+          if-no-files-found: ignore
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deep-state-${{ strategy.job-index }}
+          path: state/shards/*.json
           if-no-files-found: ignore
           retention-days: 2
 
@@ -117,6 +130,11 @@ jobs:
           pattern: cc-state-*
           path: state/shards
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: deep-state-*
+          path: state/shards
+          merge-multiple: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -151,6 +169,7 @@ jobs:
           name: Latest Planetary v6 Cumulative Lakehouse Snapshot
           files: |
             data/lakehouse/live_opportunities.parquet
+            data/lakehouse/archive_cycles.parquet
             data/lakehouse/funder_and_award_graph.parquet
             data/out/map_counts.json
             data/out/stats.json

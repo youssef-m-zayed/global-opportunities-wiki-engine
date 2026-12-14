@@ -479,7 +479,7 @@
         const facets = await facetsRes.json();
         mapCounts = await mapRes.json();
 
-        document.getElementById("kpiTotal").textContent = fmt(stats.total_unique_records);
+        document.getElementById("kpiTotal").textContent = fmt(stats.total_planetary_archive_count || stats.total_unique_records);
         document.getElementById("kpiLive").textContent = fmt(stats.live_opportunities_count);
         document.getElementById("kpiGraph").textContent = fmt(stats.funder_and_award_graph_count);
         document.getElementById("kpiEgypt").textContent = fmt(stats.egypt_eligible_count);

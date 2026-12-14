@@ -213,6 +213,7 @@ def build_lakehouse() -> None:
 
     prev_live = download_previous_snapshot("live_opportunities.parquet")
     prev_graph = download_previous_snapshot("funder_and_award_graph.parquet")
+    prev_archive = download_previous_snapshot("archive_cycles.parquet")
 
     prev_keys_sql = "SELECT CAST(NULL AS VARCHAR) AS dedup_key WHERE 1=0"
     if prev_live:
@@ -382,6 +383,19 @@ def build_lakehouse() -> None:
 
     live_pq = LAKEHOUSE_DIR / "live_opportunities.parquet"
     graph_pq = LAKEHOUSE_DIR / "funder_and_award_graph.parquet"
+    archive_pq = LAKEHOUSE_DIR / "archive_cycles.parquet"
+
+    archive_sources = ["SELECT * FROM clean_records WHERE category_l1 <> 'funder_graph' AND status = 'expired'"]
+    if prev_archive:
+        archive_sources.append(f"SELECT * FROM read_parquet('{prev_archive.as_posix()}')")
+    con.execute(
+        f"""
+        COPY (
+            SELECT * FROM ({' UNION ALL BY NAME '.join(archive_sources)})
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY dedup_key ORDER BY COALESCE(CAST(ingested_at AS VARCHAR), '') DESC) = 1
+        ) TO '{archive_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
 
     con.execute(
         f"""
@@ -481,8 +495,9 @@ def build_lakehouse() -> None:
     egypt_json = [dict(zip(preview_cols, row)) for row in egypt_rows]
 
     total_clean = int(con.execute("SELECT COUNT(*) FROM clean_records").fetchone()[0])
-    live_cnt = int(con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph'").fetchone()[0])
-    graph_cnt = total_clean - live_cnt
+    live_cnt = int(con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph' AND status <> 'expired'").fetchone()[0])
+    archive_cnt = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{archive_pq.as_posix()}')").fetchone()[0])
+    graph_cnt = total_clean - int(con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph'").fetchone()[0])
     egypt_cnt = int(
         con.execute("SELECT COUNT(*) FROM clean_records WHERE category_l1 <> 'funder_graph' AND LOWER(egypt_eligible) = 'yes'").fetchone()[0]
     )
@@ -493,10 +508,12 @@ def build_lakehouse() -> None:
     owner, repo_name = REPO.split("/", 1)
     pages_base = f"https://{owner}.github.io/{repo_name}/data"
     stats = {
-        "engine_version": "v6.0-sovereign-30col-lakehouse",
+        "engine_version": "v12.0-planetary-omni-harvester",
         "schema_columns": 32,
         "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "total_unique_records": total_clean,
+        "total_planetary_archive_count": live_cnt + archive_cnt + graph_cnt,
+        "archive_cycles_count": archive_cnt,
         "live_opportunities_count": live_cnt,
         "funder_and_award_graph_count": graph_cnt,
         "egypt_eligible_count": egypt_cnt,
@@ -507,6 +524,7 @@ def build_lakehouse() -> None:
         "by_category_l1": facets["by_category_l1"],
         "parquet_urls": {
             "live_opportunities": f"https://github.com/{REPO}/releases/download/{RELEASE_TAG}/live_opportunities.parquet",
+            "archive_cycles": f"https://github.com/{REPO}/releases/download/{RELEASE_TAG}/archive_cycles.parquet",
             "funder_and_award_graph": f"https://github.com/{REPO}/releases/download/{RELEASE_TAG}/funder_and_award_graph.parquet",
         },
         "json_feeds": {
