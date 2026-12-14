@@ -33,7 +33,8 @@ jobs:
           - connectors/volunteering_youth.py
           - connectors/challenge_gov_and_prizes.py
           - connectors/ror_wikidata_harvester.py
-          - connectors/country_sovereign_swarm.py
+          - connectors/openalex_planetary_awards.py
+          - connectors/nsf_awards_harvester.py
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -68,6 +69,43 @@ jobs:
         if: always()
         with:
           name: deep-state-${{ strategy.job-index }}
+          path: state/shards/*.json
+          if-no-files-found: ignore
+          retention-days: 2
+
+  sovereign_195_shards:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_idx: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run 195-Country Sovereign Swarm Shard ${{ matrix.shard_idx }}/5
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+          V9_RELEASE_TAG: latest-planetary-v9
+          SHARD_INDEX: ${{ matrix.shard_idx }}
+          SHARD_TOTAL: "5"
+          SOVEREIGN_COUNTRIES_PER_RUN: "10"
+        run: python connectors/country_sovereign_swarm.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sov-195-${{ matrix.shard_idx }}
+          path: data/raw/*.ndjson
+          if-no-files-found: ignore
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sov-state-${{ matrix.shard_idx }}
           path: state/shards/*.json
           if-no-files-found: ignore
           retention-days: 2
@@ -110,7 +148,7 @@ jobs:
           retention-days: 2
 
   cumulative_merge_and_publish:
-    needs: [uncapped_bulk_dumps, common_crawl_20_shards]
+    needs: [uncapped_bulk_dumps, sovereign_195_shards, common_crawl_20_shards]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -118,6 +156,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: deep-bulk-*
+          path: data/raw
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sov-195-*
           path: data/raw
           merge-multiple: true
       - uses: actions/download-artifact@v4
@@ -133,6 +176,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: deep-state-*
+          path: state/shards
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sov-state-*
           path: state/shards
           merge-multiple: true
       - uses: actions/setup-python@v5
@@ -155,13 +203,37 @@ jobs:
         env:
           PYTHONPATH: .
         run: python layer3_lakehouse/golden_record_engine.py
+      - name: Run v13 Sovereign Moats (Revisions, TrustRank, Watchdog & Open API v1)
+        env:
+          PYTHONPATH: .
+          HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
+          V9_RELEASE_TAG: latest-planetary-v9
+        run: |
+          python layer3_lakehouse/revision_diff_engine.py
+          python layer4_quality_engine/graph_trust_rank.py
+          python layer4_quality_engine/connector_health_watchdog.py
+          python layer3_lakehouse/export_open_api_v1.py
       - name: Publish Cumulative Lakehouse to Hugging Face Datasets ($0 Unlimited)
         continue-on-error: true
         env:
           PYTHONPATH: .
           HF_TOKEN: ${{ secrets.HF_TOKEN || '' }}
           HF_DATASET_REPO: ${{ secrets.HF_DATASET_REPO || '' }}
-        run: python layer3_lakehouse/publish_to_huggingface.py
+        run: |
+          python layer3_lakehouse/publish_to_huggingface.py
+          python - << 'PY'
+          import os
+          from pathlib import Path
+          from huggingface_hub import HfApi
+          token = os.getenv("HF_TOKEN", "").strip()
+          repo = os.getenv("HF_DATASET_REPO", "").strip()
+          if not token or not repo:
+              raise SystemExit(0)
+          api = HfApi(token=token)
+          rev = Path("data/archive/opportunity_revisions.parquet")
+          if rev.exists():
+              api.upload_file(path_or_fileobj=str(rev), path_in_repo="archive/opportunity_revisions.parquet", repo_id=repo, repo_type="dataset", commit_message="chore(v13): backfill opportunity_revisions.parquet")
+          PY
       - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
         uses: softprops/action-gh-release@v2
         with:
@@ -184,6 +256,7 @@ jobs:
           files: |
             data/lakehouse/v9/golden_opportunities.parquet
             data/lakehouse/v9/country_corridors.parquet
+            data/archive/opportunity_revisions.parquet
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
       - name: Sync Delta Parquet -> Supabase PostgreSQL (v10)

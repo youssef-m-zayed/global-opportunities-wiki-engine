@@ -9,8 +9,10 @@ from layer4_quality_engine.classifier_and_scorer import enrich_record
 from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 COUNTRY_TLDS_JSON = Path(os.getenv("COUNTRY_TLDS_195_JSON", "seeds/country_tlds_195.json"))
-COUNTRIES_PER_RUN = int(os.getenv("SOVEREIGN_COUNTRIES_PER_RUN", "20"))
+COUNTRIES_PER_RUN = int(os.getenv("SOVEREIGN_COUNTRIES_PER_RUN", "10"))
 CDX_LIMIT_PER_PATTERN = int(os.getenv("SOVEREIGN_CDX_LIMIT", "15"))
+SHARD_INDEX = int(os.getenv("SHARD_INDEX", "0"))
+SHARD_TOTAL = max(1, int(os.getenv("SHARD_TOTAL", "1")))
 
 MULTILINGUAL_PATH_SLUGS = (
     "*scholarship*",
@@ -43,8 +45,9 @@ def select_country_batch(countries: list[dict], cursor_idx: int, batch_size: int
 
 
 def run() -> list[dict]:
-    countries = load_country_tlds()
-    c_key = "country_sovereign_195"
+    all_countries = load_country_tlds()
+    countries = [c for idx, c in enumerate(all_countries) if idx % SHARD_TOTAL == SHARD_INDEX]
+    c_key = f"country_sovereign_195_s{SHARD_INDEX}"
     cur = get_cursor(c_key, default_page=0)
     batch, next_idx = select_country_batch(countries, int(cur.get("last_page", 0)), COUNTRIES_PER_RUN)
 
@@ -54,7 +57,7 @@ def run() -> list[dict]:
         indices = []
 
     if not indices:
-        write_ndjson("country_sovereign_swarm.ndjson", [])
+        write_ndjson(f"country_sovereign_swarm_s{SHARD_INDEX}.ndjson", [])
         return []
 
     cc_col = indices[int(cur.get("last_page", 0)) % len(indices)]
@@ -116,10 +119,10 @@ def run() -> list[dict]:
             except Exception:
                 continue
 
-    shard_file = Path(SHARD_STATE_DIR) / "country_sovereign_swarm.json"
+    shard_file = Path(SHARD_STATE_DIR) / f"country_sovereign_swarm_s{SHARD_INDEX}.json"
     advance_cursor(c_key, next_page=next_idx, last_cc_index=cc_id, discovered_delta=len(records), shard_file=shard_file)
-    write_ndjson("country_sovereign_swarm.ndjson", records)
-    print(f"[sovereign-195] countries={[c['iso2'] for c in batch]} next_idx={next_idx} records={len(records)}")
+    write_ndjson(f"country_sovereign_swarm_s{SHARD_INDEX}.ndjson", records)
+    print(f"[sovereign-195] shard={SHARD_INDEX}/{SHARD_TOTAL} countries={[c['iso2'] for c in batch]} next_idx={next_idx} records={len(records)}")
     return records
 
 

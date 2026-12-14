@@ -16,6 +16,7 @@ LAKEHOUSE_DIR = Path(os.getenv("LAKEHOUSE_DIR", "data/lakehouse"))
 OUT_DIR = Path(os.getenv("OUT_DATA_DIR", "data/out"))
 DOCS_DATA_DIR = Path(os.getenv("DOCS_DATA_DIR", "docs/data"))
 SEED_CSV = Path(os.getenv("LONGTAIL_SEED_CSV", "seeds/elite_global_programs_seed.csv"))
+DRIVE_SEEDS_JSON = Path(os.getenv("DRIVE_DEEP_SYNC_JSON", "data/drive_deep_sync_seeds.json"))
 ELIGIBILITY_CACHE_JSON = Path(os.getenv("ELIGIBILITY_CACHE_JSON", "data/cache/eligibility_cache.json"))
 V7_RULES_NDJSON = Path(os.getenv("V7_RULES_NDJSON", "data/out/v7_eligibility_rules.ndjson"))
 
@@ -193,7 +194,13 @@ def enrich_all_raw() -> Path:
         for rec in seed_recs:
             out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             count += 1
-    print(f"[layer3-v6] Enriched {count:,} incoming records (including {len(seed_recs):,} elite seed programs) into 32-column canonical schema.")
+        from connectors.google_sheet_master_bridge import load_drive_deep_sync_records
+        drive_recs = load_drive_deep_sync_records()
+        for rec in drive_recs:
+            rec["ingested_at"] = now_iso
+            out_f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            count += 1
+    print(f"[layer3-v6] Enriched {count:,} incoming records (including {len(seed_recs):,} elite seed + {len(drive_recs):,} drive_deep_sync) into canonical schema.")
     return enriched_path
 
 

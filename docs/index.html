@@ -90,6 +90,12 @@
         </div>
       </div>
       <div id="evoBenchQueries" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+      <div id="evoMoatBar" class="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-300 border-t border-slate-800/70">
+        <span>Auto-Discovered Sources: <strong id="moatAutoDiscovered" class="text-sky-300">0</strong></span>
+        <span>Immutable Revisions: <strong id="moatRevisions" class="text-violet-300">0</strong></span>
+        <span>Cold Archive Cycles: <strong id="moatArchiveCycles" class="text-amber-300">0</strong></span>
+        <span>Watchdog Healthy / Quarantined: <strong id="moatWatchdog" class="text-emerald-300">—</strong></span>
+      </div>
     </section>
 
     <!-- KPI Row -->
@@ -315,6 +321,10 @@
     const API_ENDPOINTS = [
       { label: "Supabase Hybrid Search RPC", desc: "POST /rest/v1/rpc/hybrid_search_opportunities", url: `${SUPABASE_URL}/rest/v1/rpc/hybrid_search_opportunities` },
       { label: "stats.json", desc: "Global KPIs & live counts", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/stats.json" },
+      { label: "Open API v1 (Stats)", desc: "Versioned public catalog stats", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/api/v1/stats.json" },
+      { label: "Open API v1 (Health)", desc: "Connector Watchdog JSON", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/api/v1/health.json" },
+      { label: "Open API v1 (Revisions)", desc: "Immutable timeline diffs", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/api/v1/revisions_latest.json" },
+      { label: "Egypt Zero-Barrier RSS", desc: "Public RSS 2.0 XML Feed", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/api/v1/rss/egypt_zero_barrier.xml" },
       { label: "facets.json", desc: "v6/v9 multi-facet taxonomy counts", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/facets.json" },
       { label: "predictive_calendar.json", desc: "1,167 recurring opening forecasts", url: "https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/download/latest-planetary-v9/predictive_calendar.json" },
       { label: "golden_opportunities.parquet", desc: "v9 Golden-Record Parquet", url: "https://github.com/youssef-m-zayed/global-opportunities-wiki-engine/releases/download/latest-planetary-v9/golden_opportunities.parquet" },
@@ -566,7 +576,7 @@
         console.warn("Supabase offline fallback:", err);
       }
 
-      // Load 10-Query Golden Relevance Benchmark details if available
+      // Load 10-Query Golden Relevance Benchmark & Open API v1 Autonomous Moat telemetry if available
       try {
         const bRes = await fetch("./data/relevance_benchmark.json");
         if (bRes.ok) {
@@ -581,6 +591,19 @@
               ${q.passed ? "✓" : "✕"} ${esc(q.query)} (${q.latency_ms}ms)
             </span>
           `).join("");
+        }
+      } catch {}
+      try {
+        const [v1Res, hRes] = await Promise.all([fetch("./api/v1/stats.json"), fetch("./api/v1/health.json")]);
+        if (v1Res.ok) {
+          const v1 = await v1Res.json();
+          document.getElementById("moatAutoDiscovered").textContent = fmt(v1.auto_discovered_sources_count || 0);
+          document.getElementById("moatRevisions").textContent = fmt(v1.immutable_revisions_count || 0);
+          document.getElementById("moatArchiveCycles").textContent = fmt(v1.archive_cycles_count || 0);
+        }
+        if (hRes.ok) {
+          const hl = await hRes.json();
+          document.getElementById("moatWatchdog").textContent = `${fmt(hl.healthy_count || 0)} healthy / ${fmt(hl.degraded_quarantined_count || 0)} quarantined`;
         }
       } catch {}
 
@@ -699,11 +722,23 @@
       const tbody = document.getElementById("resultsBody");
       tbody.innerHTML = displayRows.map((r, idx) => {
         const fitCls = r._fit.score >= 75 ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" : (r._fit.score >= 50 ? "bg-sky-500/20 text-sky-300 border-sky-500/40" : "bg-slate-800 text-slate-400 border-slate-700");
+        const isTier1 = r.provenance_tier === "TIER_1_OFFICIAL";
+        const trVal = r.trust_rank ?? r.source_trust ?? 80;
+        const trustBadge = isTier1
+          ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px]">Tier 1 Official · TR ${trVal}</span>`
+          : `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 text-[10px]">TR ${trVal}</span>`;
+        const riskBadge = (Array.isArray(r.scam_risk_flags) && r.scam_risk_flags.length)
+          ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[10px]">⚠ Risk Flag</span>`
+          : "";
+        const cycleBadge = r.predicted_next_open_month
+          ? `<span class="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30 text-[10px]">Next Cycle M${r.predicted_next_open_month}</span>`
+          : "";
         return `
         <tr data-row-idx="${idx}" class="row-inspect hover:bg-slate-800/50 transition cursor-pointer">
           <td class="px-4 py-3 max-w-sm">
             <div class="font-medium text-white truncate" title="${esc(r.opportunity_name)}">${esc(r.opportunity_name || "Untitled")}</div>
             <div class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(r.source_provider || "global")} · ${esc(r.opportunity_type || r.track || "other")}</div>
+            <div class="flex flex-wrap gap-1 mt-1">${trustBadge}${cycleBadge}${riskBadge}</div>
           </td>
           <td class="px-3 py-3"><span class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300">${esc(CATEGORY_LABELS[r.category_l1] || r.category_l1 || "other")}</span></td>
           <td class="px-3 py-3 text-slate-300">${esc(r.country || "Global")} <span class="text-slate-500">(${esc(r.iso2 || "XX")})</span></td>
@@ -752,10 +787,11 @@
       if (studioLive) {
         try {
           const dom = row.funder_domain || "";
-          const [orgs, logs, ents] = await Promise.all([
+          const [orgs, logs, ents, revs] = await Promise.all([
             dom ? sbFetch(`/organizations?domain=eq.${encodeURIComponent(dom)}&limit=1`) : Promise.resolve([]),
             row.dedup_key ? sbFetch(`/opportunity_change_log?opportunity_key=eq.${encodeURIComponent(row.dedup_key)}&order=detected_at.desc&limit=5`) : Promise.resolve([]),
             row.official_url ? sbFetch(`/program_cycles?official_apply_url=eq.${encodeURIComponent(row.official_url)}&limit=1`) : Promise.resolve([]),
+            row.dedup_key ? sbFetch(`/opportunity_revisions?dedup_key=eq.${encodeURIComponent(row.dedup_key)}&order=detected_at.desc&limit=5`) : Promise.resolve([]),
           ]);
           if (orgs.length) {
             const o = orgs[0];
@@ -776,8 +812,9 @@
               </div>`;
             }
           }
-          if (logs.length) {
-            logHtml = logs.map((l) => `<div class="p-2 rounded bg-slate-900 border border-slate-800">
+          const allLogs = [...(revs || []), ...(logs || [])];
+          if (allLogs.length) {
+            logHtml = allLogs.map((l) => `<div class="p-2 rounded bg-slate-900 border border-slate-800">
               <div class="text-amber-300">${esc(l.detected_at)} · Changed: ${esc((l.changed_fields || []).join(", "))}</div>
               <div class="text-slate-400">Old: ${esc(JSON.stringify(l.old_values))} → New: ${esc(JSON.stringify(l.new_values))}</div>
             </div>`).join("");

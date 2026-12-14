@@ -30,6 +30,9 @@ CATEGORY_L1_MAP = {
     "degree_scholarship": "scholarships",
     "scholarship_fellowship": "scholarships",
     "fellowship": "fellowships_exchanges",
+    "leadership_fellowship": "fellowships_exchanges",
+    "youth_mobility": "fellowships_exchanges",
+    "competition_startup": "grants_funding",
     "eu_grant_erasmus_horizon": "grants_funding",
     "startup_grant": "grants_funding",
     "research_grant": "grants_funding",
@@ -501,7 +504,7 @@ def enrich_record(rec: dict) -> dict:
     fee_usd = float(rec.get("fee_usd") or 0.0)
     ielts_req = rec.get("ielts_req") or "Varies"
     elig_nat = infer_eligible_nationalities(rec.get("egypt_eligible") or "Verify", iso2, region, blob)
-    restricted_dom = is_restricted_domestic(title, desc, country, url, src_provider, elig_nat)
+    restricted_dom = bool(rec.get("restricted_domestic")) or is_restricted_domestic(title, desc, country, url, src_provider, elig_nat)
     egypt_ok = normalize_egypt_eligible(rec.get("egypt_eligible") or "Verify", restricted_dom, elig_nat, iso2, blob)
     if restricted_dom:
         elig_nat = "US" if iso2 == "US" else (iso2 if iso2 != "XX" else "DOMESTIC")

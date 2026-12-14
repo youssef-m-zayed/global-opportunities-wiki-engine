@@ -65,6 +65,8 @@ def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_t
     cols = {r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_path.as_posix()}')").fetchall()}
     rdom_expr = "COALESCE(TRY_CAST(restricted_domestic AS BOOLEAN), FALSE)" if "restricted_domestic" in cols else "FALSE"
     otype_expr = "COALESCE(opportunity_type, 'grant')" if "opportunity_type" in cols else "'grant'"
+    ptier_expr = "COALESCE(provenance_tier, 'TIER_2_VERIFIED_AGGREGATOR')" if "provenance_tier" in cols else "'TIER_2_VERIFIED_AGGREGATOR'"
+    dsrc_expr = "COALESCE(discovery_source, official_url)" if "discovery_source" in cols else "official_url"
     return con.execute(
         f"""
         WITH base AS (
@@ -78,9 +80,12 @@ def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_t
                 official_url, funder_domain, source_trust, opportunity_score,
                 {rdom_expr} AS restricted_domestic,
                 {otype_expr} AS opportunity_type,
+                {ptier_expr} AS provenance_tier,
+                {dsrc_expr} AS discovery_source,
                 TRY_CAST(last_verified_utc AS TIMESTAMPTZ) AS last_verified_utc,
                 TRY_CAST(ingested_at AS TIMESTAMPTZ) AS ingested_at,
                 CASE
+                    WHEN source_provider IN ('drive_deep_sync', 'google_sheet_master', 'elite_wikidata_seed') THEN 0
                     WHEN LOWER(COALESCE(egypt_eligible, '')) = 'yes' THEN 1
                     WHEN category_l1 IN ({cats_sql}) THEN 2
                     ELSE 3
@@ -89,7 +94,7 @@ def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_t
             WHERE status <> 'expired' AND category_l1 <> 'funder_graph'
         ),
         tier_all AS (
-            SELECT * FROM base WHERE tier_rank IN (1, 2)
+            SELECT * FROM base WHERE tier_rank IN (0, 1, 2)
         ),
         tier_rest AS (
             SELECT * FROM base WHERE tier_rank = 3
@@ -103,6 +108,7 @@ def select_hot_tier_rows(con: duckdb.DuckDBPyConnection, pq_path: Path, target_t
             iso2, region, delivery_mode, deadline, deadline_iso,
             days_to_deadline, status, official_url, funder_domain,
             source_trust, opportunity_score, restricted_domestic, opportunity_type,
+            provenance_tier, discovery_source,
             last_verified_utc, ingested_at
         FROM (
             SELECT * FROM tier_all
@@ -283,15 +289,22 @@ def sync_to_postgres(
                 cur.execute("SELECT dedup_key, content_hash FROM public.opportunities WHERE content_hash IS NOT NULL;")
                 existing_hashes = {r[0]: r[1] for r in cur.fetchall()}
 
+                trust_map: dict[str, tuple[int, list[str]]] = {}
+                trust_pq = Path("data/lakehouse/v13/trust_scores.parquet")
+                if trust_pq.exists():
+                    for dk, tr, fl in con.execute(f"SELECT dedup_key, trust_rank, scam_risk_flags FROM read_parquet('{trust_pq.as_posix()}')").fetchall():
+                        trust_map[dk] = (int(tr or 75), list(fl or []))
+
                 hot_rows = select_hot_tier_rows(con, v6_parquet, target_total=HOT_TIER_TARGET)
                 delta_params = []
                 for row in hot_rows:
                     (
                         dkey, sim64, oid, prov, oname, cat_l1, trk, fos, appw, edu,
                         nat, eg, ielts, gpa, ftype, fund, fee, zb, cntry,
-                        iso2, reg, dmode, dl, dl_iso, d_left, st, ourl, fdom, trust, oscore, rdom, otype, lv_utc, ing_at
+                        iso2, reg, dmode, dl, dl_iso, d_left, st, ourl, fdom, trust, oscore, rdom, otype, ptier, dsrc, lv_utc, ing_at
                     ) = row
-                    chash = compute_content_hash((oname, cat_l1, egypt := eg, ielts, ftype, fund, fee, dl, dl_iso, st, ourl, oscore, bool(rdom), otype))
+                    tr_val, risk_flags = trust_map.get(dkey, (int(trust or 75), []))
+                    chash = compute_content_hash((oname, cat_l1, egypt := eg, ielts, ftype, fund, fee, dl, dl_iso, st, ourl, oscore, bool(rdom), otype, ptier, tr_val))
                     if existing_hashes.get(dkey) == chash:
                         stats["opportunities_unchanged_skipped"] += 1
                         continue
@@ -311,7 +324,8 @@ def sync_to_postgres(
                         _to_pg_array(nat) or ["VERIFY"], eg, ielts, gpa, ftype, fund, float(fee or 0.0),
                         bool(zb), cntry, (iso2 or "XX")[:2], reg, dmode, dl, dl_iso, d_left, st,
                         ourl, fdom, int(trust or 80), int(oscore or 50), chash, elig_json,
-                        bool(rdom), str(otype or "grant"),
+                        bool(rdom), str(otype or "grant"), str(ptier or "TIER_2_VERIFIED_AGGREGATOR"),
+                        str(dsrc or ourl or ""), int(tr_val), risk_flags,
                     ))
 
                 for i in range(0, len(delta_params), BATCH_SIZE):
@@ -331,9 +345,10 @@ def sync_to_postgres(
                             iso2, region, delivery_mode, deadline, deadline_iso,
                             days_to_deadline, status, official_url, funder_domain,
                             source_trust, opportunity_score, content_hash, eligibility_json,
-                            restricted_domestic, opportunity_type
+                            restricted_domestic, opportunity_type, provenance_tier,
+                            discovery_source, trust_rank, scam_risk_flags
                         )
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s,%s)
                         ON CONFLICT (dedup_key) DO UPDATE SET
                             opportunity_name = EXCLUDED.opportunity_name,
                             category_l1 = EXCLUDED.category_l1,
@@ -353,12 +368,54 @@ def sync_to_postgres(
                             eligibility_json = EXCLUDED.eligibility_json,
                             restricted_domestic = EXCLUDED.restricted_domestic,
                             opportunity_type = EXCLUDED.opportunity_type,
+                            provenance_tier = EXCLUDED.provenance_tier,
+                            discovery_source = EXCLUDED.discovery_source,
+                            trust_rank = EXCLUDED.trust_rank,
+                            scam_risk_flags = EXCLUDED.scam_risk_flags,
                             ingested_at = NOW();
                         """,
                         batch,
                     )
                     pg.commit()
                     stats["opportunities_delta_upserted"] += len(batch)
+
+            rev_pq = Path("data/archive/opportunity_revisions.parquet")
+            if rev_pq.exists() and get_db_size_mb(cur) < MAX_DB_MB:
+                rrows = con.execute(
+                    f"""
+                    SELECT revision_id, dedup_key, opportunity_name, source_provider,
+                           content_hash, prev_content_hash, changed_fields, old_values,
+                           new_values, predicted_next_open_month, cycle_stability_score,
+                           official_url, TRY_CAST(detected_at AS TIMESTAMPTZ)
+                    FROM read_parquet('{rev_pq.as_posix()}')
+                    ORDER BY detected_at DESC
+                    LIMIT 500
+                    """
+                ).fetchall()
+                if rrows:
+                    cur.executemany(
+                        """
+                        INSERT INTO public.opportunity_revisions (
+                            revision_id, dedup_key, opportunity_name, source_provider,
+                            content_hash, prev_content_hash, changed_fields, old_values,
+                            new_values, predicted_next_open_month, cycle_stability_score,
+                            official_url, detected_at
+                        )
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s)
+                        ON CONFLICT (revision_id) DO NOTHING;
+                        """,
+                        [
+                            (
+                                r[0], r[1], r[2] or "", r[3] or "", r[4] or "", r[5] or "",
+                                json.loads(r[6]) if isinstance(r[6], str) else (list(r[6]) if r[6] else []),
+                                r[7] if isinstance(r[7], str) else json.dumps(r[7] or {}),
+                                r[8] if isinstance(r[8], str) else json.dumps(r[8] or {}),
+                                r[9], int(r[10] or 85), r[11] or "", r[12],
+                            )
+                            for r in rrows if r[0]
+                        ],
+                    )
+                    pg.commit()
 
             cur.execute("SELECT public.refresh_v10_materialized_views();")
             cur.execute("SELECT public.refresh_v11_evolution_snapshot();")
