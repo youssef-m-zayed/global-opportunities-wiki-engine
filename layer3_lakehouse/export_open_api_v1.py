@@ -38,13 +38,23 @@ def export_open_api_v1(
         **stats,
         "api_version": "v1",
         "generated_at_utc": now_iso,
+        "provider_diversity": int(stats.get("provider_diversity") or 0),
         "auto_discovered_sources_count": int(auto_src.get("total_auto_discovered") or 0),
         "immutable_revisions_count": int(rev_data.get("total_immutable_revisions") or 0),
         "connectors_healthy": int(health.get("healthy_count") or 0),
         "connectors_quarantined": int(health.get("degraded_quarantined_count") or 0),
     }
     (api_dir / "stats.json").write_text(json.dumps(v1_stats, indent=2), encoding="utf-8")
-    if HEALTH_JSON.exists() and not (api_dir / "health.json").exists():
+    if STATS_JSON.exists():
+        merged_docs_stats = {
+            **stats,
+            "generated_at_utc": now_iso,
+            "provider_diversity": v1_stats["provider_diversity"],
+            "auto_discovered_sources_count": v1_stats["auto_discovered_sources_count"],
+            "immutable_revisions_count": v1_stats["immutable_revisions_count"],
+        }
+        STATS_JSON.write_text(json.dumps(merged_docs_stats, indent=2), encoding="utf-8")
+    if HEALTH_JSON.exists():
         (api_dir / "health.json").write_text(HEALTH_JSON.read_text(encoding="utf-8"), encoding="utf-8")
 
     countries_written = 0

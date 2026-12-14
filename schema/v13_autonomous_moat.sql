@@ -58,6 +58,25 @@ WHERE provenance_tier = 'TIER_2_VERIFIED_AGGREGATOR'
       OR source_provider IN ('elite_wikidata_seed', 'drive_deep_sync', 'google_sheet_master', 'ror_registry', 'wikidata_sparql', 'nsf_awards', 'grants_gov', 'eu_funding_tenders', 'cordis_eu', 'ukri_gtr', 'nih_reporter')
   );
 
+-- Reclassify legacy jobs/internships mistakenly left in grants_funding & normalize remote boards
+UPDATE public.opportunities
+SET
+    category_l1 = 'jobs_internships',
+    delivery_mode = CASE
+        WHEN LOWER(COALESCE(track, '')) = 'remote_job_internship'
+          OR LOWER(COALESCE(source_provider, '')) IN ('remotive', 'remoteok', 'jobicy')
+            THEN 'remote_online'
+        ELSE delivery_mode
+    END
+WHERE category_l1 = 'grants_funding'
+  AND (
+      LOWER(COALESCE(track, '')) IN ('tech_internship', 'new_grad_tech', 'remote_job_internship', 'eu_job_internship', 'internship', 'humanitarian_job', 'jobs_internships')
+      OR (
+          opportunity_name ~* '\m(internship|internships|software engineer|new grad|developer intern|engineering intern)\M'
+          AND opportunity_name !~* '\m(scholarship|scholarships|fellowship|fellowships|grant|grants|bursary|clinical trial)\M'
+      )
+  );
+
 -- Upgrade Intent-Aware Hybrid Search RPC with TrustRank + Provenance + Scam-Shield Ranking
 DROP FUNCTION IF EXISTS public.hybrid_search_opportunities(TEXT, halfvec, TEXT, TEXT, BOOLEAN, NUMERIC, BOOLEAN, INT, INT);
 
@@ -122,6 +141,9 @@ DECLARE
     v_intent_course BOOLEAN := (COALESCE(query_text, '') ~* '(course|courses|mooc|training|bootcamp|opencourseware|tutorial|certification|python|كورس)');
     v_intent_volunteer BOOLEAN := (COALESCE(query_text, '') ~* '(volunteer|volunteering|solidarity|civic|humanitarian|تطوع)');
     v_intent_hackathon BOOLEAN := (COALESCE(query_text, '') ~* '(hackathon|hackathons|competition|contest|bounty|olympiad|challenge|prize)');
+    v_intent_job BOOLEAN := (COALESCE(query_text, '') ~* '(intern|internship|internships|software|developer|new grad|engineer|career|job)');
+    v_intent_remote BOOLEAN := (COALESCE(query_text, '') ~* '\m(remote|online|virtual)\M');
+    v_intent_grant BOOLEAN := (COALESCE(query_text, '') ~* '\m(grant|grants|funding)\M');
     v_intent_clinical BOOLEAN := (COALESCE(query_text, '') ~* '(clinical\s+trial|clinical\s+research|randomized|nct0)');
     v_intent_egypt BOOLEAN := (COALESCE(query_text, '') ~* '(egypt|egyptian|mena|arab|africa|مصر)');
 BEGIN
@@ -194,6 +216,7 @@ BEGIN
                         WHEN v_intent_course AND o.category_l1 = 'courses_training' THEN 0
                         WHEN v_intent_volunteer AND o.category_l1 = 'volunteering_humanitarian' THEN 0
                         WHEN v_intent_hackathon AND o.category_l1 = 'hackathons_competitions' THEN 0
+                        WHEN v_intent_job AND o.category_l1 = 'jobs_internships' THEN 0
                         WHEN NOT o.restricted_domestic AND o.category_l1 <> 'research_clinical' THEN 1
                         ELSE 2
                     END) ASC,
@@ -202,7 +225,6 @@ BEGIN
             ) AS r_exact
         FROM public.opportunities o
         WHERE v_q IS NOT NULL
-          AND length(v_q) <= 22
           AND o.status <> 'expired' AND o.category_l1 <> 'funder_graph'
           AND (o.deadline_iso IS NULL OR o.deadline_iso >= CURRENT_DATE)
           AND (v_cat IS NULL OR o.category_l1 = v_cat)
@@ -223,6 +245,7 @@ BEGIN
                         WHEN v_intent_course AND o.category_l1 = 'courses_training' THEN 0
                         WHEN v_intent_volunteer AND o.category_l1 = 'volunteering_humanitarian' THEN 0
                         WHEN v_intent_hackathon AND o.category_l1 = 'hackathons_competitions' THEN 0
+                        WHEN v_intent_job AND o.category_l1 = 'jobs_internships' THEN 0
                         WHEN NOT o.restricted_domestic AND o.category_l1 <> 'research_clinical' THEN 1
                         ELSE 2
                     END) ASC,
@@ -231,6 +254,7 @@ BEGIN
             ) AS r_fts
         FROM public.opportunities o
         WHERE v_ts_or IS NOT NULL
+          AND (SELECT COUNT(*) FROM fts_exact_hits) < 5
           AND o.status <> 'expired' AND o.category_l1 <> 'funder_graph'
           AND (o.deadline_iso IS NULL OR o.deadline_iso >= CURRENT_DATE)
           AND (v_cat IS NULL OR o.category_l1 = v_cat)
@@ -306,6 +330,10 @@ BEGIN
                 + (CASE WHEN v_intent_volunteer AND o.category_l1 = 'research_clinical' THEN -0.30 ELSE 0.0 END)
                 + (CASE WHEN v_intent_hackathon AND o.category_l1 = 'hackathons_competitions' THEN 0.26 ELSE 0.0 END)
                 + (CASE WHEN v_intent_hackathon AND o.category_l1 = 'research_clinical' THEN -0.30 ELSE 0.0 END)
+                + (CASE WHEN v_intent_job AND o.category_l1 = 'jobs_internships' THEN 0.24 ELSE 0.0 END)
+                + (CASE WHEN v_intent_job AND o.category_l1 = 'grants_funding' AND NOT v_intent_grant THEN -0.15 ELSE 0.0 END)
+                + (CASE WHEN v_intent_job AND o.category_l1 = 'research_clinical' THEN -0.30 ELSE 0.0 END)
+                + (CASE WHEN v_intent_remote AND o.delivery_mode = 'remote_online' THEN 0.10 ELSE 0.0 END)
                 + (CASE WHEN v_intent_clinical AND o.category_l1 IN ('research_clinical', 'fellowships_exchanges') THEN 0.16 ELSE 0.0 END)
                 + (CASE WHEN (v_intent_egypt OR only_egypt) AND LOWER(o.egypt_eligible) = 'yes' THEN 0.15 ELSE 0.0 END)
                 + (CASE WHEN (v_intent_egypt OR only_egypt) AND LOWER(o.egypt_eligible) = 'no' THEN -0.35 ELSE 0.0 END)

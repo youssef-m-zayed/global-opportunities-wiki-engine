@@ -277,12 +277,14 @@ def build_lakehouse() -> None:
                       REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '(randomized\\s+(?:controlled\\s+)?trial|phase\\s+(?:i{1,3}|iv|[1-4])\\b|clinical\\s+trial|placebo|cohort\\s+study|double[- ]blind|^(?:evaluation\\s+of|comparing(?:\\s+of)?|comparison\\s+of|efficacy\\s+of|safety\\s+of|effect\\s+of)\\b)')
                       AND NOT REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(scholarship|scholarships|fellowship|fellowships|bursary|tuition waiver|grant funding award)\\b')
                   ) THEN 'research_clinical'
-                WHEN COALESCE(source_provider, '') = 'elite_wikidata_seed' AND category_l1 IS NOT NULL THEN category_l1
+                WHEN COALESCE(source_provider, '') IN ('elite_wikidata_seed', 'drive_deep_sync', 'google_sheet_master') AND category_l1 IS NOT NULL THEN category_l1
                 WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(scholarship|scholarships|bursary|tuition waiver|undergraduate|master|doctoral|phd funding)\\b') THEN 'scholarships'
                 WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(fellowship|fellowships|exchange|erasmus|summer school|residency|visiting)\\b') THEN 'fellowships_exchanges'
                 WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(course|courses|mooc|opencourseware|bootcamp|certification|training|academy)\\b') THEN 'courses_training'
                 WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(volunteer|volunteering|solidarity corps|civic service|unv)\\b') THEN 'volunteering_humanitarian'
                 WHEN REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(hackathon|hackathons|olympiad|challenge|prize competition)\\b') THEN 'hackathons_competitions'
+                WHEN LOWER(COALESCE(track, '')) IN ('tech_internship', 'new_grad_tech', 'remote_job_internship', 'eu_job_internship', 'internship', 'humanitarian_job', 'jobs_internships')
+                  OR REGEXP_MATCHES(LOWER(COALESCE(opportunity_name, '')), '\\b(internship|internships|software engineer|new grad|developer intern|engineering intern)\\b') THEN 'jobs_internships'
                 ELSE COALESCE(category_l1, 'grants_funding')
             END AS category_l1,
             COALESCE(track, 'other') AS track,
@@ -300,7 +302,13 @@ def build_lakehouse() -> None:
             COALESCE(country, 'Global') AS country,
             COALESCE(NULLIF(iso2, ''), 'XX') AS iso2,
             COALESCE(region, 'Global') AS region,
-            COALESCE(delivery_mode, 'in_person') AS delivery_mode,
+            CASE
+                WHEN LOWER(COALESCE(track, '')) = 'remote_job_internship'
+                  OR LOWER(COALESCE(delivery_mode, '')) = 'remote_online'
+                  OR LOWER(COALESCE(source_provider, '')) IN ('remotive', 'remoteok', 'jobicy')
+                    THEN 'remote_online'
+                ELSE COALESCE(delivery_mode, 'in_person')
+            END AS delivery_mode,
             COALESCE(deadline, 'Rolling') AS deadline,
             CAST(deadline_iso AS VARCHAR) AS deadline_iso,
             TRY_CAST(days_to_deadline AS INTEGER) AS days_to_deadline,
@@ -515,7 +523,7 @@ def build_lakehouse() -> None:
     owner, repo_name = REPO.split("/", 1)
     pages_base = f"https://{owner}.github.io/{repo_name}/data"
     stats = {
-        "engine_version": "v12.0-planetary-omni-harvester",
+        "engine_version": "v13.0-sovereign-autonomous-moat",
         "schema_columns": 32,
         "updated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "total_unique_records": total_clean,
@@ -527,6 +535,7 @@ def build_lakehouse() -> None:
         "zero_barrier_egypt_count": zero_barrier_cnt,
         "new_discovered_this_run": len(new_today_json),
         "countries_covered": len(map_counts),
+        "provider_diversity": len(facets["by_source_provider"]),
         "by_track": facets["by_track"],
         "by_category_l1": facets["by_category_l1"],
         "parquet_urls": {

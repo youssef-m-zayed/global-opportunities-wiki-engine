@@ -110,8 +110,8 @@ def diff_snapshots(curr_rows: list[dict], prev_rows: list[dict], now_iso: str | 
             "content_hash": h_cur,
             "prev_content_hash": h_prev,
             "changed_fields": json.dumps(changed_fields),
-            "old_values": json.dumps(old_vals, ensure_ascii=False),
-            "new_values": json.dumps(new_vals, ensure_ascii=False),
+            "old_values": json.dumps(old_vals, ensure_ascii=False, default=str),
+            "new_values": json.dumps(new_vals, ensure_ascii=False, default=str),
             "predicted_next_open_month": pred_m,
             "cycle_stability_score": stability,
             "official_url": cur.get("official_url") or "",
@@ -139,10 +139,12 @@ def build_revisions(
     prev_rows: list[dict] = []
     cols = ["dedup_key", "opportunity_name", "source_provider", "deadline", "deadline_iso", "funding_type", "fee_usd", "ielts_req", "gpa_heavy", "official_url", "status"]
     if live_pq.exists():
-        for r in con.execute(f"SELECT {', '.join(cols)} FROM read_parquet('{live_pq.as_posix()}')").fetchall():
+        sel_live = [c if c != "deadline_iso" else "CAST(deadline_iso AS VARCHAR) AS deadline_iso" for c in cols]
+        for r in con.execute(f"SELECT {', '.join(sel_live)} FROM read_parquet('{live_pq.as_posix()}')").fetchall():
             curr_rows.append(dict(zip(cols, r)))
     if prev_pq.exists():
-        for r in con.execute(f"SELECT {', '.join(cols)} FROM read_parquet('{prev_pq.as_posix()}')").fetchall():
+        sel_prev = [c if c != "deadline_iso" else "CAST(deadline_iso AS VARCHAR) AS deadline_iso" for c in cols]
+        for r in con.execute(f"SELECT {', '.join(sel_prev)} FROM read_parquet('{prev_pq.as_posix()}')").fetchall():
             prev_rows.append(dict(zip(cols, r)))
 
     new_diffs = diff_snapshots(curr_rows, prev_rows, now_iso=now_iso)
@@ -156,7 +158,8 @@ def build_revisions(
     ]
     if prev_rev and prev_rev.exists():
         try:
-            for r in con.execute(f"SELECT {', '.join(rev_cols)} FROM read_parquet('{prev_rev.as_posix()}')").fetchall():
+            sel_rev = [c if c != "detected_at" else "CAST(detected_at AS VARCHAR) AS detected_at" for c in rev_cols]
+            for r in con.execute(f"SELECT {', '.join(sel_rev)} FROM read_parquet('{prev_rev.as_posix()}')").fetchall():
                 existing_revs.append(dict(zip(rev_cols, r)))
         except Exception:
             pass
@@ -171,9 +174,9 @@ def build_revisions(
     if all_revs:
         with ndjson_tmp.open("w", encoding="utf-8") as fh:
             for item in all_revs:
-                fh.write(json.dumps(item, ensure_ascii=False) + "\n")
+                fh.write(json.dumps(item, ensure_ascii=False, default=str) + "\n")
         con.execute(
-            f"COPY (SELECT * FROM read_json_auto('{ndjson_tmp.as_posix()}', ignore_errors=true)) TO '{rev_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)"
+            f"COPY (SELECT * FROM read_json_auto('{ndjson_tmp.as_posix()}', ignore_errors=true, auto_detect=true)) TO '{rev_pq.as_posix()}' (FORMAT PARQUET, COMPRESSION ZSTD)"
         )
         ndjson_tmp.unlink(missing_ok=True)
     else:
@@ -195,7 +198,7 @@ def build_revisions(
         "total_immutable_revisions": len(all_revs),
         "latest_revisions": all_revs[:100],
     }
-    (api_dir / "revisions_latest.json").write_text(json.dumps(latest_json, indent=2, ensure_ascii=False), encoding="utf-8")
+    (api_dir / "revisions_latest.json").write_text(json.dumps(latest_json, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     print(f"[revisions-v13] new_diffs={len(new_diffs)}, total_revisions={len(all_revs)} -> {rev_pq}")
     return latest_json
 

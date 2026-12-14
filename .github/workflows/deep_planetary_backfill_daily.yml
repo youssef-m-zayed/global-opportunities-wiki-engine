@@ -213,6 +213,7 @@ jobs:
           python layer4_quality_engine/graph_trust_rank.py
           python layer4_quality_engine/connector_health_watchdog.py
           python layer3_lakehouse/export_open_api_v1.py
+          python layer4_quality_engine/data_quality_monitor.py
       - name: Publish Cumulative Lakehouse to Hugging Face Datasets ($0 Unlimited)
         continue-on-error: true
         env:
@@ -265,6 +266,13 @@ jobs:
           PYTHONPATH: .
           DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
         run: python layer4_quality_engine/sync_parquet_to_postgres.py
+      - name: Run 10-Query Golden Relevance Gate & Refresh Evolution Telemetry (v11)
+        continue-on-error: true
+        env:
+          PYTHONPATH: .
+          DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+        run: python layer4_quality_engine/relevance_auditor.py
       - name: Upload Live Web App + Headless JSON Feeds to GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:

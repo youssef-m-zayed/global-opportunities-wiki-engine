@@ -7,7 +7,7 @@ from connectors.nsf_awards_harvester import parse_nsf_award
 from connectors.openalex_planetary_awards import parse_openalex_award, parse_openalex_funder
 from layer2_deep_extractor.autonomous_source_discoverer import extract_frontier_candidates
 from layer3_lakehouse.export_open_api_v1 import export_open_api_v1
-from layer3_lakehouse.revision_diff_engine import compute_revision_hash, diff_snapshots
+from layer3_lakehouse.revision_diff_engine import build_revisions, compute_revision_hash, diff_snapshots
 from layer4_quality_engine.connector_health_watchdog import update_connector_health
 from layer4_quality_engine.graph_trust_rank import compute_pagerank_trust, evaluate_scam_risk_flags
 
@@ -34,6 +34,29 @@ def test_moat1_revision_diff_engine():
     assert "deadline" in json.loads(diffs[0]["changed_fields"])
     assert diffs[0]["predicted_next_open_month"] == 7
     assert diffs[0]["cycle_stability_score"] >= 80
+
+    # Round-trip Parquet check when detected_at/deadline_iso exist as TIMESTAMP/DATE columns
+    import duckdb
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        live_pq = td / "live.parquet"
+        prev_pq = td / "prev.parquet"
+        arch_dir = td / "archive"
+        api_dir = td / "api"
+        con = duckdb.connect()
+        con.execute(f"COPY (SELECT 'k1' AS dedup_key, 'DAAD' AS opportunity_name, 'daad' AS source_provider, '2026-10-15' AS deadline, DATE '2026-10-15' AS deadline_iso, 'fully_funded' AS funding_type, 0.0 AS fee_usd, 'No' AS ielts_req, 'No' AS gpa_heavy, 'https://daad.de' AS official_url, 'open' AS status) TO '{prev_pq.as_posix()}' (FORMAT PARQUET)")
+        con.execute(f"COPY (SELECT 'k1' AS dedup_key, 'DAAD' AS opportunity_name, 'daad' AS source_provider, '2027-10-15' AS deadline, DATE '2027-10-15' AS deadline_iso, 'fully_funded' AS funding_type, 0.0 AS fee_usd, 'No' AS ielts_req, 'No' AS gpa_heavy, 'https://daad.de' AS official_url, 'open' AS status) TO '{live_pq.as_posix()}' (FORMAT PARQUET)")
+        import layer3_lakehouse.revision_diff_engine as rde
+        old_prev_dir = rde.PREV_DIR
+        rde.PREV_DIR = td / "none"
+        try:
+            res1 = build_revisions(live_pq=live_pq, prev_pq=prev_pq, archive_dir=arch_dir, api_dir=api_dir)
+            assert res1["new_diffs_this_run"] == 1 and res1["total_immutable_revisions"] >= 1
+            rde.PREV_DIR = arch_dir
+            res2 = build_revisions(live_pq=live_pq, prev_pq=prev_pq, archive_dir=arch_dir, api_dir=api_dir)
+            assert res2["new_diffs_this_run"] == 1 and res2["total_immutable_revisions"] >= res1["total_immutable_revisions"]
+        finally:
+            rde.PREV_DIR = old_prev_dir
 
 
 def test_moat2_openalex_and_nsf_parsers():

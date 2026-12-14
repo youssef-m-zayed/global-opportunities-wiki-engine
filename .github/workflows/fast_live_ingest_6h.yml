@@ -132,6 +132,7 @@ jobs:
           python layer2_deep_extractor/autonomous_source_discoverer.py
           python layer4_quality_engine/connector_health_watchdog.py
           python layer3_lakehouse/export_open_api_v1.py
+          python layer4_quality_engine/data_quality_monitor.py
       - name: Publish Cumulative Lakehouse + v9 Snapshots & State to Hugging Face Datasets
         continue-on-error: true
         env:

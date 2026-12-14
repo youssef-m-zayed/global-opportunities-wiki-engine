@@ -53,6 +53,12 @@ def evaluate_data_quality(
         ).fetchone()
         total_entities = int(row[0] or 0)
         entity_dups = int(row[1] or 0)
+    else:
+        seed_csv = Path("seeds/elite_global_programs_seed.csv")
+        if seed_csv.exists():
+            import csv
+            with seed_csv.open("r", encoding="utf-8", errors="ignore") as fh:
+                total_entities = sum(1 for _ in csv.DictReader(fh))
 
     if rules_pq.exists():
         r_row = con.execute(
