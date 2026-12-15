@@ -33,7 +33,8 @@ def get_db_size_mb(cur) -> float:
 
 
 def prune_stale_hot_opportunities(cur) -> int:
-    """Prune stale expired/closed non-core non-Egypt low-score rows (>30d past deadline) from Hot Storage (<380 MB)."""
+    """Prune expired rows and cap low-priority non-Egypt grants/clinical/jobs to keep Hot Tier < 380 MB."""
+    total_deleted = 0
     cur.execute(
         """
         DELETE FROM public.opportunities
@@ -49,7 +50,32 @@ def prune_stale_hot_opportunities(cur) -> int:
           );
         """
     )
-    return max(0, int(cur.rowcount or 0))
+    total_deleted += max(0, int(cur.rowcount or 0))
+    cur.execute(
+        """
+        WITH ranked_excess AS (
+            SELECT dedup_key,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY category_l1
+                       ORDER BY opportunity_score DESC, source_trust DESC, dedup_key ASC
+                   ) AS rn
+            FROM public.opportunities
+            WHERE category_l1 IN ('grants_funding', 'research_clinical', 'jobs_internships')
+              AND LOWER(COALESCE(egypt_eligible, '')) <> 'yes'
+              AND COALESCE(source_provider, '') NOT IN ('drive_deep_sync', 'google_sheet_master', 'elite_wikidata_seed')
+        )
+        DELETE FROM public.opportunities o
+        USING ranked_excess r
+        WHERE o.dedup_key = r.dedup_key
+          AND (
+              (o.category_l1 = 'grants_funding' AND r.rn > 4000)
+              OR (o.category_l1 = 'research_clinical' AND r.rn > 2000)
+              OR (o.category_l1 = 'jobs_internships' AND r.rn > 4000)
+          );
+        """
+    )
+    total_deleted += max(0, int(cur.rowcount or 0))
+    return total_deleted
 
 
 def _to_pg_array(val) -> list[str]:
@@ -418,7 +444,7 @@ def sync_to_postgres(
                     pg.commit()
 
             cur.execute("SELECT public.refresh_v10_materialized_views();")
-            cur.execute("SELECT public.refresh_v11_evolution_snapshot();")
+            cur.execute("SELECT public.refresh_v14_telemetry_snapshot();")
             pg.commit()
             stats["db_size_mb"] = get_db_size_mb(cur)
 

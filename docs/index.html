@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Global Opportunities Wikipedia v11 — Autonomous Live Database Studio</title>
+  <title>SS Global Opportunities Wikipedia v14 — Autonomous Deep Search &amp; Knowledge Engine</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
@@ -24,11 +24,15 @@
         <h1 class="text-xl md:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
           <span class="inline-block w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></span>
           Global Opportunities Wikipedia
-          <span class="text-xs font-semibold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">v11 Studio</span>
+          <span class="text-xs font-semibold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">v14 Deep Engine</span>
         </h1>
-        <p class="text-xs text-slate-400">Autonomous Self-Evolving Precision Engine (Supabase pgvector halfvec + Intent RRF + Personal Fit) · $0/mo</p>
+        <p class="text-xs text-slate-400">SS Planetary Infrastructure (Cloudflare AI Rerank + Vectorize + Supabase pgvector 0.8.2 halfvec(384)/bit(384) + Formal Eligibility GraphRAG) · $0/mo</p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
+        <a href="./ARCHITECTURE_V14_SS_BLUEPRINT.md" target="_blank" rel="noopener"
+           class="px-3 py-1.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25 transition font-medium">
+          Blueprint 🏛
+        </a>
         <button id="toggleEvolutionBtn" class="px-3 py-1.5 rounded-full bg-teal-500/15 text-teal-300 border border-teal-500/30 hover:bg-teal-500/25 transition font-medium">
           System Evolution 🧬
         </button>
@@ -94,6 +98,8 @@
         <span>Auto-Discovered Sources: <strong id="moatAutoDiscovered" class="text-sky-300">0</strong></span>
         <span>Immutable Revisions: <strong id="moatRevisions" class="text-violet-300">0</strong></span>
         <span>Cold Archive Cycles: <strong id="moatArchiveCycles" class="text-amber-300">0</strong></span>
+        <span>Policy PDF/HTML Clauses: <strong id="moatPolicyChunks" class="text-cyan-300">0</strong></span>
+        <span>Matryoshka 384d Vectors: <strong id="moatVec384" class="text-teal-300">0</strong></span>
         <span>Watchdog Healthy / Quarantined: <strong id="moatWatchdog" class="text-emerald-300">—</strong></span>
       </div>
     </section>
@@ -209,20 +215,24 @@
     <!-- Live Database Studio Search & Filter Bar -->
     <section class="glass rounded-2xl p-4 space-y-3">
       <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
-        <input id="searchInput" type="text" placeholder="Hybrid RRF Search (e.g. nursing medical scholarship egypt, DAAD, MIT AI course, remote engineer)..."
+        <input id="searchInput" type="text" placeholder="Bilingual Edge Deep Search (Arabic or English: e.g. منحة تمريض في ألمانيا بدون آيلتس or nursing scholarship egypt)..."
                class="md:col-span-6 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-400" />
         <input id="isoFilter" type="text" maxlength="2" placeholder="Country ISO2 (DE, US, EG)"
                class="md:col-span-2 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white uppercase" />
         <button id="runSearchBtn" class="md:col-span-2 px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition">
-          Search Live DB ⌕
+          Deep Search v14 ⌕
         </button>
         <button id="loadParquetBtn" class="md:col-span-2 px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
           Query Parquet ⚡
         </button>
       </div>
+      <div id="decomposedQueryBanner" class="hidden text-[11px] px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-200 flex flex-wrap items-center gap-2"></div>
 
       <!-- Quick Filter Chips + Export Controls -->
       <div class="flex flex-wrap items-center gap-2.5 text-xs">
+        <button id="chipEdgeDeep" class="chip-btn active px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/70 text-slate-300" title="Route queries through Cloudflare Workers AI + Vectorize + Neural Reranker">
+          ⚡ Edge AI Rerank
+        </button>
         <button id="chipEgypt" class="chip-btn px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/70 text-slate-300">
           Egypt Eligible
         </button>
@@ -306,6 +316,7 @@
   <script type="module">
     const SUPABASE_URL = "https://sjpytjzcsayzfhfigyzx.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNqcHl0anpjc2F5emZoZmlneXp4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMDE0NDgsImV4cCI6MjExMjY3NzQ0OH0.N4dh0thLkgM1EzmCRx-ruGz4J1abwFKcH0Nf218SerQ";
+    const EDGE_API_URL = "https://global-opportunities-edge-api.youssef-m-zayed.workers.dev";
 
     const CATEGORY_LABELS = {
       scholarships: "Scholarships",
@@ -319,6 +330,9 @@
     };
 
     const API_ENDPOINTS = [
+      { label: "Cloudflare Edge Deep Search v14", desc: "POST /api/v14/deep-search (Bilingual 384d + Rerank)", url: `${EDGE_API_URL}/api/v14/deep-search` },
+      { label: "Cloudflare Edge Research Dossier", desc: "GET /api/v14/dossier?dedup_key=...", url: `${EDGE_API_URL}/api/v14/dossier?dedup_key=5fd2ca7deb052e9e` },
+      { label: "Supabase Deep Search v14 RPC", desc: "POST /rest/v1/rpc/ss_deep_search_v14", url: `${SUPABASE_URL}/rest/v1/rpc/ss_deep_search_v14` },
       { label: "Supabase Hybrid Search RPC", desc: "POST /rest/v1/rpc/hybrid_search_opportunities", url: `${SUPABASE_URL}/rest/v1/rpc/hybrid_search_opportunities` },
       { label: "stats.json", desc: "Global KPIs & live counts", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data/stats.json" },
       { label: "Open API v1 (Stats)", desc: "Versioned public catalog stats", url: "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/api/v1/stats.json" },
@@ -342,6 +356,7 @@
     let currentPage = 0;
     let totalMatched = 0;
     let sortByBestFit = false;
+    let useEdgeDeepSearch = true;
     const filters = { egypt: false, free: false, noIelts: false, openingSoon: false };
 
     const DEFAULT_PROFILE = {
@@ -500,14 +515,18 @@
         console.warn("Static KPI fetch fallback:", e);
       }
 
-      // Connect Live Supabase Studio Telemetry (v11 zero-500 snapshot + v10 fallback reference) + MVs
+      // Connect Live Supabase Studio Telemetry (v14/v11 zero-500 snapshot + v10 fallback reference) + MVs
       let benchScore = "pending";
       try {
         let tel = null;
         try {
-          tel = await sbFetch("/rpc/get_v11_evolution_telemetry", { method: "POST", body: "{}" });
+          tel = await sbFetch("/rpc/get_v14_architecture_telemetry", { method: "POST", body: "{}" });
         } catch {
-          tel = await sbFetch("/rpc/get_v10_db_telemetry", { method: "POST", body: "{}" });
+          try {
+            tel = await sbFetch("/rpc/get_v11_evolution_telemetry", { method: "POST", body: "{}" });
+          } catch {
+            tel = await sbFetch("/rpc/get_v10_db_telemetry", { method: "POST", body: "{}" });
+          }
         }
         const [mvCats, mvCountries] = await Promise.all([
           sbFetch("/mv_category_stats?select=*"),
@@ -518,8 +537,11 @@
         const liveOpen = Number(tel.live_open_count || 0);
         const entsCnt = Number(tel.entities_count || tel.program_entities_count || 0);
         const rulesCnt = Number(tel.eligibility_rules_count || 0);
-        const hvOpps = Number(tel.halfvec_opps_count ?? tel.opportunities_halfvec_count ?? 0);
-        const hvEnts = Number(tel.halfvec_entities_count ?? tel.entities_halfvec_count ?? 0);
+        const hvOpps = Number(tel.halfvec_384_opps_count ?? tel.halfvec_opps_count ?? tel.opportunities_halfvec_count ?? 0);
+        const hvEnts = Number(tel.halfvec_384_entities_count ?? tel.halfvec_entities_count ?? tel.entities_halfvec_count ?? 0);
+        const chunksCnt = Number(tel.policy_chunks_count || 0);
+        if (document.getElementById("moatPolicyChunks")) document.getElementById("moatPolicyChunks").textContent = fmt(chunksCnt);
+        if (document.getElementById("moatVec384")) document.getElementById("moatVec384").textContent = `${fmt(hvEnts)} ent / ${fmt(hvOpps)} opps`;
         benchScore = tel.relevance_benchmark_score || "pending";
 
         document.getElementById("studioModeBadge").textContent = `Supabase Live Studio Connected (${fmt(oppsCnt)} DB rows)`;
@@ -614,6 +636,8 @@
     async function executeQuery() {
       const q = document.getElementById("searchInput").value.trim();
       const iso = (document.getElementById("isoFilter").value || selectedIso2).trim().toUpperCase();
+      const decompBanner = document.getElementById("decomposedQueryBanner");
+      if (decompBanner) decompBanner.classList.add("hidden");
 
       if (filters.openingSoon) {
         try {
@@ -653,20 +677,57 @@
         } catch (e) { console.warn(e); }
       }
 
+      if (studioLive && useEdgeDeepSearch && q) {
+        try {
+          const edgeRes = await fetch(`${EDGE_API_URL}/api/v14/deep-search`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              query_text: q,
+              filter_category: selectedCategory || null,
+              filter_country: iso || null,
+              only_egypt: filters.egypt,
+              max_fee_usd: filters.free ? 0 : null,
+              no_ielts_only: filters.noIelts,
+              profile_nationality: userProfile.nationality === "Egypt" ? "EG" : "XX",
+              profile_degree: userProfile.level || null,
+              limit_count: PAGE_SIZE,
+              offset_count: currentPage * PAGE_SIZE,
+            }),
+          });
+          if (edgeRes.ok) {
+            const ds = await edgeRes.json();
+            currentRows = Array.isArray(ds.items) ? ds.items : [];
+            totalMatched = Number(ds.total_matched || currentRows.length || 0);
+            if (decompBanner) {
+              const dec = ds.decomposed || {};
+              decompBanner.innerHTML = `<span class="font-semibold text-sky-300">⚡ Edge AI v14:</span> <span>Query: <code>${esc(dec.english_query || q)}</code></span> · <span>384d Vector: <strong>${ds.used_query_vector_384 ? "ON" : "OFF"}</strong></span> · <span>Cache: <strong>${esc(ds.edge_cache || "MISS")}</strong></span> · <span>Latency: <strong>${ds.latency_ms ?? "—"}ms</strong></span>`;
+              decompBanner.classList.remove("hidden");
+            }
+            renderRows();
+            return;
+          }
+        } catch (err) {
+          console.warn("Edge Deep Search fallback to direct Supabase:", err);
+        }
+      }
+
       if (studioLive) {
         try {
           const payload = {
             query_text: q,
-            query_embedding: null,
+            query_embedding_384: null,
             filter_category: selectedCategory || null,
             filter_country: iso || null,
             only_egypt: filters.egypt,
             max_fee_usd: filters.free ? 0 : null,
             no_ielts_only: filters.noIelts,
+            profile_nationality: userProfile.nationality === "Egypt" ? "EG" : "XX",
+            profile_degree: userProfile.level || null,
             limit_count: PAGE_SIZE,
             offset_count: currentPage * PAGE_SIZE,
           };
-          const rows = await sbFetch("/rpc/hybrid_search_opportunities", {
+          const rows = await sbFetch("/rpc/ss_deep_search_v14", {
             method: "POST",
             body: JSON.stringify(payload),
           });
@@ -675,7 +736,29 @@
           renderRows();
           return;
         } catch (err) {
-          console.warn("Hybrid RPC failed, falling back to JSON:", err);
+          console.warn("ss_deep_search_v14 failed, falling back to hybrid_search_opportunities:", err);
+          try {
+            const rows2 = await sbFetch("/rpc/hybrid_search_opportunities", {
+              method: "POST",
+              body: JSON.stringify({
+                query_text: q,
+                query_embedding: null,
+                filter_category: selectedCategory || null,
+                filter_country: iso || null,
+                only_egypt: filters.egypt,
+                max_fee_usd: filters.free ? 0 : null,
+                no_ielts_only: filters.noIelts,
+                limit_count: PAGE_SIZE,
+                offset_count: currentPage * PAGE_SIZE,
+              }),
+            });
+            currentRows = Array.isArray(rows2) ? rows2 : [];
+            totalMatched = currentRows.length ? Number(currentRows[0].total_matched || currentRows.length) : 0;
+            renderRows();
+            return;
+          } catch (err2) {
+            console.warn("Hybrid RPC failed, falling back to JSON:", err2);
+          }
         }
       }
 
@@ -733,12 +816,26 @@
         const cycleBadge = r.predicted_next_open_month
           ? `<span class="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30 text-[10px]">Next Cycle M${r.predicted_next_open_month}</span>`
           : "";
+        const verdict = String(r.eligibility_verdict || "").toUpperCase();
+        const verdictCls = verdict === "ELIGIBLE" ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+          : (verdict === "CONDITIONAL" ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+          : (verdict === "INELIGIBLE" ? "bg-rose-500/20 text-rose-300 border-rose-500/40" : ""));
+        const verdictBadge = (verdict && verdict !== "UNVERIFIED")
+          ? `<span class="px-1.5 py-0.5 rounded border text-[10px] font-semibold ${verdictCls}">${esc(verdict)}</span>`
+          : "";
+        const neuralBadge = r.neural_rerank_score
+          ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[10px]">Neural ${Number(r.neural_rerank_score).toFixed(2)}</span>`
+          : "";
+        const snippetLine = r.evidence_snippet
+          ? `<div class="text-[10px] text-cyan-300/90 mt-1 line-clamp-1" title="${esc(r.evidence_snippet)}">❝ ${esc(r.evidence_snippet)}</div>`
+          : "";
         return `
         <tr data-row-idx="${idx}" class="row-inspect hover:bg-slate-800/50 transition cursor-pointer">
           <td class="px-4 py-3 max-w-sm">
             <div class="font-medium text-white truncate" title="${esc(r.opportunity_name)}">${esc(r.opportunity_name || "Untitled")}</div>
-            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(r.source_provider || "global")} · ${esc(r.opportunity_type || r.track || "other")}</div>
-            <div class="flex flex-wrap gap-1 mt-1">${trustBadge}${cycleBadge}${riskBadge}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(r.org_canonical_name || r.source_provider || "global")} · ${esc(r.opportunity_type || r.track || "other")}</div>
+            <div class="flex flex-wrap gap-1 mt-1">${trustBadge}${verdictBadge}${neuralBadge}${cycleBadge}${riskBadge}</div>
+            ${snippetLine}
           </td>
           <td class="px-3 py-3"><span class="px-2 py-0.5 rounded-full bg-slate-800 text-sky-300">${esc(CATEGORY_LABELS[r.category_l1] || r.category_l1 || "other")}</span></td>
           <td class="px-3 py-3 text-slate-300">${esc(r.country || "Global")} <span class="text-slate-500">(${esc(r.iso2 || "XX")})</span></td>
@@ -776,65 +873,118 @@
       document.getElementById("drawerTitle").textContent = row.opportunity_name || "Opportunity Details";
       document.getElementById("inspectorBackdrop").classList.remove("hidden");
       document.getElementById("inspectorDrawer").classList.remove("hidden");
+      try { if (row.dedup_key) window.history.replaceState(null, "", `#wiki=${encodeURIComponent(row.dedup_key)}`); } catch {}
 
       const body = document.getElementById("drawerBody");
-      body.innerHTML = `<div class="text-slate-400">Loading linked organization, eligibility rules, and audit change log...</div>`;
+      body.innerHTML = `<div class="text-slate-400">Running Deep Research Dossier (Organization Graph + Formal Eligibility Proof + PDF Clauses + Revisions)...</div>`;
 
-      let orgHtml = `<div class="text-slate-500">No linked organization record</div>`;
-      let ruleHtml = `<div class="text-slate-500">No deep eligibility rule extracted yet</div>`;
-      let logHtml = `<div class="text-slate-500">No change-log diffs recorded yet</div>`;
-
-      if (studioLive) {
+      let dossier = null;
+      if (studioLive && row.dedup_key) {
         try {
-          const dom = row.funder_domain || "";
-          const [orgs, logs, ents, revs] = await Promise.all([
-            dom ? sbFetch(`/organizations?domain=eq.${encodeURIComponent(dom)}&limit=1`) : Promise.resolve([]),
-            row.dedup_key ? sbFetch(`/opportunity_change_log?opportunity_key=eq.${encodeURIComponent(row.dedup_key)}&order=detected_at.desc&limit=5`) : Promise.resolve([]),
-            row.official_url ? sbFetch(`/program_cycles?official_apply_url=eq.${encodeURIComponent(row.official_url)}&limit=1`) : Promise.resolve([]),
-            row.dedup_key ? sbFetch(`/opportunity_revisions?dedup_key=eq.${encodeURIComponent(row.dedup_key)}&order=detected_at.desc&limit=5`) : Promise.resolve([]),
-          ]);
-          if (orgs.length) {
-            const o = orgs[0];
-            orgHtml = `<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-              <div class="font-semibold text-white">${esc(o.canonical_name)}</div>
-              <div class="text-slate-400">Type: ${esc(o.org_type)} · ISO2: ${esc(o.country_iso2)} · Trust: ${o.trust_score}</div>
-              <div class="text-sky-400 truncate">${esc(o.domain || o.official_url)}</div>
-            </div>`;
-          }
-          if (ents.length) {
-            const rules = await sbFetch(`/eligibility_rules?cycle_id=eq.${encodeURIComponent(ents[0].cycle_id)}&limit=1`);
-            if (rules.length) {
-              const r = rules[0];
-              ruleHtml = `<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
-                <div>English Policy: <span class="text-emerald-300 font-semibold">${esc(r.english_test_policy)}</span> · Tuition: ${r.tuition_pct ?? "—"}%</div>
-                <div>Stipend: $${r.monthly_stipend_usd ?? "—"}/mo · Confidence: ${r.extraction_confidence}</div>
-                <div>Required Docs: ${esc((r.required_documents || []).join(", ") || "See portal")}</div>
-              </div>`;
-            }
-          }
-          const allLogs = [...(revs || []), ...(logs || [])];
-          if (allLogs.length) {
-            logHtml = allLogs.map((l) => `<div class="p-2 rounded bg-slate-900 border border-slate-800">
-              <div class="text-amber-300">${esc(l.detected_at)} · Changed: ${esc((l.changed_fields || []).join(", "))}</div>
-              <div class="text-slate-400">Old: ${esc(JSON.stringify(l.old_values))} → New: ${esc(JSON.stringify(l.new_values))}</div>
-            </div>`).join("");
-          }
-        } catch (e) { console.warn("Inspector fetch:", e); }
+          const dRes = await fetch(`${EDGE_API_URL}/api/v14/dossier?dedup_key=${encodeURIComponent(row.dedup_key)}&nationality=${encodeURIComponent(userProfile.nationality === "Egypt" ? "EG" : "XX")}&degree=${encodeURIComponent(userProfile.level || "")}`);
+          if (dRes.ok) dossier = await dRes.json();
+        } catch {}
+        if (!dossier) {
+          try {
+            dossier = await sbFetch("/rpc/get_opportunity_dossier_v14", {
+              method: "POST",
+              body: JSON.stringify({
+                p_dedup_key: row.dedup_key,
+                p_nationality: userProfile.nationality === "Egypt" ? "EG" : "XX",
+                p_degree: userProfile.level || null,
+              }),
+            });
+        if (!dossier && oRow.dedup_key) {
+          try {
+            const revs = await sbFetch(`/opportunity_revisions?dedup_key=eq.${encodeURIComponent(oRow.dedup_key)}&order=detected_at.desc&limit=5`);
+            if (Array.isArray(revs) && revs.length) dossier = { revisions: revs };
+          } catch {}
+        }
       }
+
+      const oRow = dossier?.opportunity || row;
+      document.getElementById("drawerTitle").textContent = oRow.opportunity_name || "Opportunity Details";
+      const org = dossier?.organization || null;
+      const proof = dossier?.eligibility_proof || row.eligibility_proof || null;
+      const clauses = Array.isArray(dossier?.policy_clauses) ? dossier.policy_clauses : [];
+      const edges = Array.isArray(dossier?.graph_edges) ? dossier.graph_edges : [];
+      const allLogs = [...(dossier?.revisions || []), ...(dossier?.change_log || [])];
+      const aiBriefHtml = dossier?.ai_executive_brief
+        ? `<div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 space-y-1"><div class="font-semibold text-sky-300">⚡ Edge AI Executive Brief (Grounded)</div><div class="whitespace-pre-line text-slate-200">${esc(dossier.ai_executive_brief)}</div></div>`
+        : "";
+
+      const orgHtml = org
+        ? `<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+            <div class="font-semibold text-white">${esc(org.canonical_name)}</div>
+            <div class="text-slate-400">Type: ${esc(org.org_type)} · ISO2: ${esc(org.country_iso2)} · Trust: ${org.trust_score}</div>
+            <div class="text-sky-400 truncate">${esc(org.domain || org.official_url)}</div>
+           </div>`
+        : `<div class="text-slate-500">No linked organization record</div>`;
+
+      const proofHtml = proof
+        ? `<div class="p-2.5 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+            <div>Verdict: <strong class="text-emerald-300">${esc(proof.verdict || "UNVERIFIED")}</strong> · Confidence: ${proof.confidence ?? "—"} · English: <span class="text-sky-300">${esc(proof.english_policy || "varies")}</span></div>
+            ${(proof.reasons || []).length ? `<div class="text-emerald-300">✓ ${esc(proof.reasons.join(" · "))}</div>` : ""}
+            ${(proof.blockers || []).length ? `<div class="text-rose-300">✕ ${esc(proof.blockers.join(" · "))}</div>` : ""}
+            ${(proof.required_documents || []).length ? `<div class="text-slate-300">Docs: ${esc(proof.required_documents.join(", "))}</div>` : ""}
+           </div>`
+        : `<div class="text-slate-500">No formal eligibility proof computed yet</div>`;
+
+      const clausesHtml = clauses.length
+        ? clauses.slice(0, 6).map((c) => `<div class="p-2 rounded bg-slate-900 border border-slate-800 space-y-0.5">
+            <div class="text-cyan-300 font-semibold">${esc(c.section_label)} · ${esc(c.doc_type)}</div>
+            <div class="text-slate-300">${esc(c.chunk_text)}</div>
+          </div>`).join("")
+        : `<div class="text-slate-500">No deep PDF/HTML policy clauses indexed yet</div>`;
+
+      const edgesHtml = edges.length
+        ? `<div class="flex flex-wrap gap-1.5">${edges.slice(0, 10).map((e) => `<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] text-slate-300">${esc(e.edge_type)} → ${esc(e.target_node)}</span>`).join("")}</div>`
+        : `<div class="text-slate-500">No graph edges linked yet</div>`;
+
+      const logHtml = allLogs.length
+        ? allLogs.map((l) => `<div class="p-2 rounded bg-slate-900 border border-slate-800">
+            <div class="text-amber-300">${esc(l.detected_at)} · Changed: ${esc(Array.isArray(l.changed_fields) ? l.changed_fields.join(", ") : String(l.changed_fields || ""))}</div>
+            <div class="text-slate-400">Old: ${esc(JSON.stringify(l.old_values))} → New: ${esc(JSON.stringify(l.new_values))}</div>
+          </div>`).join("")
+        : `<div class="text-slate-500">No change-log diffs recorded yet</div>`;
+
+      const jsonLdObj = {
+        "@context": "https://schema.org",
+        "@type": "EducationalOccupationalProgram",
+        name: oRow.opportunity_name,
+        url: oRow.official_url,
+        identifier: oRow.dedup_key,
+        provider: org ? { "@type": "Organization", name: org.canonical_name, url: org.official_url } : undefined,
+        applicationDeadline: oRow.deadline_iso || oRow.deadline,
+      };
+      const wikiPermalink = `${window.location.origin}${window.location.pathname}#wiki=${encodeURIComponent(oRow.dedup_key || "")}`;
 
       body.innerHTML = `
         <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5">
-          <div><span class="text-slate-400">Dedup Key:</span> <code class="text-sky-300">${esc(row.dedup_key)}</code> · <span class="text-slate-400">Provider:</span> ${esc(row.source_provider)}</div>
-          <div><span class="text-slate-400">Category:</span> ${esc(row.category_l1)} · <span class="text-slate-400">Country:</span> ${esc(row.country)} (${esc(row.iso2)})</div>
-          <div><span class="text-slate-400">Funding:</span> ${esc(row.funding)} · <span class="text-slate-400">Fee:</span> $${Number(row.fee_usd || 0)}</div>
-          <div><span class="text-slate-400">Egypt Eligible:</span> ${esc(row.egypt_eligible)} · <span class="text-slate-400">IELTS:</span> ${esc(row.ielts_req)}</div>
-          <div><span class="text-slate-400">Deadline:</span> ${esc(row.deadline)} · <span class="text-slate-400">Status:</span> ${esc(row.status)}</div>
-          <div><a href="${esc(row.official_url)}" target="_blank" rel="noopener" class="inline-block mt-1 px-3 py-1 rounded bg-sky-600 text-white font-semibold">Open Official Portal ↗</a></div>
+          <div><span class="text-slate-400">Canonical Wiki ID:</span> <code class="text-sky-300">${esc(oRow.dedup_key)}</code> · <span class="text-slate-400">Provider:</span> ${esc(oRow.source_provider)}</div>
+          <div><span class="text-slate-400">Category:</span> ${esc(oRow.category_l1)} · <span class="text-slate-400">Country:</span> ${esc(oRow.country)} (${esc(oRow.iso2)})</div>
+          <div><span class="text-slate-400">Funding:</span> ${esc(oRow.funding)} · <span class="text-slate-400">Fee:</span> $${Number(oRow.fee_usd || 0)}</div>
+          <div><span class="text-slate-400">Egypt Eligible:</span> ${esc(oRow.egypt_eligible)} · <span class="text-slate-400">IELTS:</span> ${esc(oRow.ielts_req)}</div>
+          <div><span class="text-slate-400">Deadline:</span> ${esc(oRow.deadline)} · <span class="text-slate-400">Status:</span> ${esc(oRow.status)}</div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <a href="${esc(oRow.official_url)}" target="_blank" rel="noopener" class="px-3 py-1 rounded bg-sky-600 text-white font-semibold">Open Official Portal ↗</a>
+            <button id="copyWikiLinkBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy /wiki Link</button>
+            <button id="copyJsonLdBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy JSON-LD</button>
+          </div>
         </div>
+        ${aiBriefHtml}
+        <div><h4 class="font-semibold text-slate-200 mb-1.5">Formal Eligibility Proof</h4>${proofHtml}</div>
+        <div><h4 class="font-semibold text-slate-200 mb-1.5">Official Policy &amp; PDF Clauses</h4><div class="space-y-1.5">${clausesHtml}</div></div>
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Linked Organization</h4>${orgHtml}</div>
-        <div><h4 class="font-semibold text-slate-200 mb-1.5">Structured Eligibility Rules</h4>${ruleHtml}</div>
-        <div><h4 class="font-semibold text-slate-200 mb-1.5">Temporal Audit Change Log</h4>${logHtml}</div>
+        <div><h4 class="font-semibold text-slate-200 mb-1.5">Knowledge Graph Neighbors</h4>${edgesHtml}</div>
+        <div><h4 class="font-semibold text-slate-200 mb-1.5">Temporal Audit Change Log</h4><div class="space-y-1.5">${logHtml}</div></div>
       `;
+      document.getElementById("copyWikiLinkBtn")?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(wikiPermalink); document.getElementById("copyWikiLinkBtn").textContent = "Copied ✓"; } catch {}
+      });
+      document.getElementById("copyJsonLdBtn")?.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(JSON.stringify(jsonLdObj, null, 2)); document.getElementById("copyJsonLdBtn").textContent = "Copied ✓"; } catch {}
+      });
     }
 
     function downloadBlob(filename, content, mime) {
@@ -938,6 +1088,12 @@
     toggleChip("chipFree", "free");
     toggleChip("chipNoIelts", "noIelts");
     toggleChip("chipOpeningSoon", "openingSoon");
+    document.getElementById("chipEdgeDeep")?.addEventListener("click", (e) => {
+      useEdgeDeepSearch = !useEdgeDeepSearch;
+      e.currentTarget.classList.toggle("active", useEdgeDeepSearch);
+      currentPage = 0;
+      executeQuery();
+    });
 
     document.getElementById("runSearchBtn").addEventListener("click", () => { currentPage = 0; executeQuery(); });
     document.getElementById("searchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { currentPage = 0; executeQuery(); } });
@@ -1000,7 +1156,13 @@
       document.getElementById("systemEvolutionPanel").classList.toggle("hidden");
     });
 
-    loadTelemetryAndInit();
+    loadTelemetryAndInit().then(() => {
+      const m = window.location.hash.match(/#wiki=([^&]+)/);
+      if (m && m[1]) {
+        const key = decodeURIComponent(m[1]);
+        openInspector({ dedup_key: key, opportunity_name: "Loading Canonical Entity...", source_provider: "wiki", official_url: "#" });
+      }
+    });
   </script>
 </body>
 </html>

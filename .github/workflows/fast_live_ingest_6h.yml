@@ -202,15 +202,19 @@ jobs:
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
             data/cache/url_unwrap_cache.json
-      - name: Sync Delta Parquet + 25K Hot Tier -> Supabase PostgreSQL (v11)
+      - name: Sync Delta Parquet + 384-dim Matryoshka Vectors -> Supabase & Cloudflare Vectorize (v14)
         continue-on-error: true
         env:
           PYTHONPATH: .
           DATABASE_URL: ${{ secrets.DATABASE_URL || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
+          EDGE_API_URL: ${{ secrets.EDGE_API_URL || '' }}
+          INGEST_SECRET: ${{ secrets.INGEST_SECRET || '' }}
           EMBED_BATCH_LIMIT: "1200"
           ENTITIES_BATCH_LIMIT: "1600"
-        run: python layer4_quality_engine/embed_and_sync.py
+        run: |
+          python layer2_deep_extractor/policy_chunk_indexer.py
+          python layer4_quality_engine/embed_and_sync.py
       - name: Run 10-Query Golden Relevance Gate & Refresh Evolution Telemetry (v11)
         continue-on-error: true
         env:

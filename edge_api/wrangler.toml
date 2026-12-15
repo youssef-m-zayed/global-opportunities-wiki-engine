@@ -1,6 +1,25 @@
 ﻿name = "global-opportunities-edge-api"
 main = "worker.js"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-14"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.25
 
 [vars]
 PAGES_BASE = "https://youssef-m-zayed.github.io/global-opportunities-wiki-engine/data"
+SUPABASE_URL = "https://sjpytjzcsayzfhfigyzx.supabase.co"
+
+[ai]
+binding = "AI"
+
+[[vectorize]]
+binding = "VECTORIZE"
+index_name = "ss-opp-vectors"
+
+[[kv_namespaces]]
+binding = "SS_EDGE_CACHE"
+id = "b05b0e32b9cc4d0eb334a5a352585b3b"

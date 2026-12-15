@@ -244,7 +244,7 @@ def run_relevance_audit(
                     json.dumps(conn_health),
                 ),
             )
-            cur.execute("SELECT public.refresh_v11_evolution_snapshot();")
+            cur.execute("SELECT public.refresh_v14_telemetry_snapshot();")
             pg.commit()
 
     for path in (docs_out, data_out):
