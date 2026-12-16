@@ -76,8 +76,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
           EDGE_API_URL: ${{ secrets.EDGE_API_URL || '' }}
           INGEST_SECRET: ${{ secrets.INGEST_SECRET || '' }}
-          EMBED_BATCH_LIMIT: "1200"
-          ENTITIES_BATCH_LIMIT: "1600"
+          EMBED_BATCH_LIMIT: "320"
+          ENTITIES_BATCH_LIMIT: "320"
+          CHUNKS_BATCH_LIMIT: "160"
+          VECTORIZE_SYNC_LIMIT: "1000"
           UPSERT_OPP_LIMIT: "1500"
         run: python layer4_quality_engine/embed_and_sync.py
       - name: 9. Persist v8/v9 Parquet, Snapshots & Caches to Hugging Face Datasets

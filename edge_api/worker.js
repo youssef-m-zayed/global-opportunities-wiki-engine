@@ -38,21 +38,76 @@ function isComplexOrArabicQuery(q) {
   return words.length >= 4 || /(no ielts|without ielts|age|under|gpa|fully funded|egypt|منحة|بدون|تمويل|سنة)/i.test(q);
 }
 
-async function decomposeQueryBilingual(q, env) {
-  const fallback = {
-    english_query: q,
-    filter_category: null,
-    filter_country: null,
-    no_ielts_only: /(no ielts|without ielts|بدون آيلتس|بدون ايلتس)/i.test(q),
-    only_egypt: /(egypt|egyptian|مصر|مصري)/i.test(q),
-    max_fee_usd: /(free|\$0|zero fee|مجاني|مجاناً)/i.test(q) ? 0 : null,
+function arabicDeterministicFallback(q) {
+  const s = String(q || "");
+  const kw = [];
+  const topicMap = [
+    [/(تمريض|nursing)/i, "nursing"],
+    [/(صحة عامة|public health)/i, "public health"],
+    [/(طب|طبي|medicine|medical)/i, "medical"],
+    [/(هندسة|engineering)/i, "engineering"],
+    [/(ذكاء اصطناعي|artificial intelligence|\bai\b)/i, "artificial intelligence"],
+    [/(برمجة|حاسبات|computer science|software)/i, "computer science"],
+    [/(بيانات|data science)/i, "data science"],
+    [/(أعمال|إدارة|business|mba)/i, "business"],
+    [/(منحة|منح|scholarship)/i, "scholarship"],
+    [/(زمالة|fellowship)/i, "fellowship"],
+    [/(تدريب|internship)/i, "internship"],
+    [/(كورس|دورة|course)/i, "course"],
+    [/(تطوع|volunteer)/i, "volunteer"],
+    [/(بكالوريوس|undergraduate)/i, "undergraduate"],
+    [/(ماجستير|master)/i, "master"],
+    [/(دكتوراه|phd)/i, "phd"],
+  ];
+  for (const [re, term] of topicMap) {
+    if (re.test(s) && !kw.includes(term)) kw.push(term);
+  }
+  const countryMap = [
+    [/(ألمانيا|المانيا|germany)/i, "DE"],
+    [/(بريطانيا|انجلترا|uk|britain)/i, "GB"],
+    [/(أمريكا|امريكا|usa|united states)/i, "US"],
+    [/(اليابان|japan)/i, "JP"],
+    [/(كندا|canada)/i, "CA"],
+    [/(فرنسا|france)/i, "FR"],
+    [/(تركيا|turkey)/i, "TR"],
+  ];
+  let filter_country = null;
+  for (const [re, iso] of countryMap) {
+    if (re.test(s)) { filter_country = iso; break; }
+  }
+  let filter_category = null;
+  if (/(منحة|منح|scholarship)/i.test(s)) filter_category = "scholarships";
+  else if (/(زمالة|fellowship)/i.test(s)) filter_category = "fellowships_exchanges";
+  else if (/(كورس|دورة|course)/i.test(s)) filter_category = "courses_training";
+  else if (/(تطوع|volunteer)/i.test(s)) filter_category = "volunteering_humanitarian";
+  else if (/(تدريب|عمل|internship|job)/i.test(s)) filter_category = "jobs_internships";
+
+  const hasArabic = /[\u0600-\u06FF]/.test(s);
+  const asciiWords = s.replace(/[\u0600-\u06FF]/g, " ").replace(/\s+/g, " ").trim();
+  const english_query = (kw.length ? kw.join(" ") : (asciiWords || "scholarship"))
+    .replace(/\b(no|without)?\s*(ielts|toefl)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return {
+    english_query: hasArabic ? english_query : s,
+    filter_category,
+    filter_country,
+    no_ielts_only: /(no ielts|without ielts|بدون آيلتس|بدون ايلتس)/i.test(s),
+    only_egypt: /(egypt|egyptian|مصر|مصري)/i.test(s),
+    max_fee_usd: /(free|\$0|zero fee|مجاني|مجاناً)/i.test(s) ? 0 : null,
   };
+}
+
+async function decomposeQueryBilingual(q, env) {
+  const fallback = arabicDeterministicFallback(q);
   if (!isComplexOrArabicQuery(q)) return fallback;
 
-  const cacheKey = `v14b:decomp:${await shaHex(q.toLowerCase())}`;
+  const cacheKey = `v14d:decomp:${await shaHex(q.toLowerCase())}`;
   if (env.SS_EDGE_CACHE) {
     const cached = await env.SS_EDGE_CACHE.get(cacheKey, "json");
-    if (cached) return { ...fallback, ...cached };
+    if (cached && !/[\u0600-\u06FF]/.test(String(cached.english_query || ""))) {
+      return { ...fallback, ...cached };
+    }
   }
 
   let parsed = null;
@@ -78,7 +133,10 @@ async function decomposeQueryBilingual(q, env) {
     } catch {}
   }
 
-  let engQ = String((parsed && parsed.english_query) || fallback.english_query).trim();
+  let engQ = String((parsed && parsed.english_query) || fallback.english_query).replace(/[,;|_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (/[\u0600-\u06FF]/.test(engQ)) {
+    engQ = fallback.english_query;
+  }
   const isNoIelts = typeof parsed?.no_ielts_only === "boolean" ? parsed.no_ielts_only : fallback.no_ielts_only;
   if (isNoIelts) {
     engQ = engQ.replace(/\b(no|without)?\s*(ielts|toefl)\b/gi, " ").replace(/\s+/g, " ").trim();
@@ -94,7 +152,7 @@ async function decomposeQueryBilingual(q, env) {
       max_fee_usd: parsed.max_fee_usd === 0 ? 0 : fallback.max_fee_usd,
     } : {}),
   };
-  if (env.SS_EDGE_CACHE) {
+  if (env.SS_EDGE_CACHE && !/[\u0600-\u06FF]/.test(out.english_query)) {
     await env.SS_EDGE_CACHE.put(cacheKey, JSON.stringify(out), { expirationTtl: 3600 });
   }
   return out;
@@ -279,7 +337,7 @@ async function handleRequest(request, env, ctx) {
       const limitCount = Math.min(Math.max(Number(body.limit_count ?? sp.get("limit") ?? 25), 1), 100);
       const offsetCount = Math.max(Number(body.offset_count ?? sp.get("offset") ?? 0), 0);
 
-      const reqCacheKey = `v14b:ds:${await shaHex(JSON.stringify({ effectiveQ, fCat, fCountry, onlyEgypt, maxFee, noIelts, pNat, pAge, pDegree, limitCount, offsetCount }))}`;
+      const reqCacheKey = `v14d:ds:${await shaHex(JSON.stringify({ effectiveQ, fCat, fCountry, onlyEgypt, maxFee, noIelts, pNat, pAge, pDegree, limitCount, offsetCount }))}`;
       if (env.SS_EDGE_CACHE) {
         const cachedResp = await env.SS_EDGE_CACHE.get(reqCacheKey, "json");
         if (cachedResp) {

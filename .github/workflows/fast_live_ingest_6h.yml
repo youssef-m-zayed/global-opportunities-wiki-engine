@@ -210,8 +210,10 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || '' }}
           EDGE_API_URL: ${{ secrets.EDGE_API_URL || '' }}
           INGEST_SECRET: ${{ secrets.INGEST_SECRET || '' }}
-          EMBED_BATCH_LIMIT: "1200"
-          ENTITIES_BATCH_LIMIT: "1600"
+          EMBED_BATCH_LIMIT: "160"
+          ENTITIES_BATCH_LIMIT: "120"
+          CHUNKS_BATCH_LIMIT: "80"
+          VECTORIZE_SYNC_LIMIT: "1000"
         run: |
           python layer2_deep_extractor/policy_chunk_indexer.py
           python layer4_quality_engine/embed_and_sync.py

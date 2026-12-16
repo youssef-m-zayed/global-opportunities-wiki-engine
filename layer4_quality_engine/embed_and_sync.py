@@ -8,10 +8,10 @@ from layer4_quality_engine.sync_parquet_to_postgres import MAX_DB_MB, get_db_siz
 LIVE_V6_PARQUET = Path(os.getenv("LIVE_PARQUET_PATH", "data/lakehouse/live_opportunities.parquet"))
 V7_DIR = Path(os.getenv("V7_LAKEHOUSE_DIR", "data/lakehouse/v7"))
 V8_DIR = Path(os.getenv("V8_LAKEHOUSE_DIR", "data/lakehouse/v8"))
-EMBED_BATCH_LIMIT = int(os.getenv("EMBED_BATCH_LIMIT", "1200"))
-ENTITIES_BATCH_LIMIT = int(os.getenv("ENTITIES_BATCH_LIMIT", "1600"))
-CHUNKS_BATCH_LIMIT = int(os.getenv("CHUNKS_BATCH_LIMIT", "600"))
-VECTORIZE_SYNC_LIMIT = int(os.getenv("VECTORIZE_SYNC_LIMIT", "600"))
+EMBED_BATCH_LIMIT = int(os.getenv("EMBED_BATCH_LIMIT", "240"))
+ENTITIES_BATCH_LIMIT = int(os.getenv("ENTITIES_BATCH_LIMIT", "320"))
+CHUNKS_BATCH_LIMIT = int(os.getenv("CHUNKS_BATCH_LIMIT", "160"))
+VECTORIZE_SYNC_LIMIT = int(os.getenv("VECTORIZE_SYNC_LIMIT", "1000"))
 
 
 def embed_texts_batch(texts: list[str], api_key: str = "", dim: int = 384) -> list[list[float] | None]:
@@ -21,7 +21,7 @@ def embed_texts_batch(texts: list[str], api_key: str = "", dim: int = 384) -> li
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents?key={key}"
     results: list[list[float] | None] = []
-    chunk_size = 50
+    chunk_size = 40
 
     for i in range(0, len(texts), chunk_size):
         chunk = texts[i:i + chunk_size]
@@ -66,11 +66,11 @@ def embed_texts_batch(texts: list[str], api_key: str = "", dim: int = 384) -> li
         if daily_exhausted or all(v is None for v in embedded_chunk):
             results.extend([None] * max(0, len(texts) - len(results)))
             break
-        # Gemini free tier allows 100 EmbedContent requests/minute (2 batches of 50)
+        # Gemini free tier allows 100 EmbedContent requests/minute (stay safely <=80/64s)
         if (i + chunk_size) < len(texts) and ((i // chunk_size) + 1) % 2 == 0:
-            time.sleep(62)
+            time.sleep(64)
         else:
-            time.sleep(1.2)
+            time.sleep(1.5)
     return results
 
 
@@ -104,8 +104,8 @@ def push_vectors_to_cloudflare_edge(items: list[dict], edge_url: str = "", inges
     if not url or not secret or not items:
         return 0
     pushed = 0
-    for idx in range(0, len(items), 150):
-        batch = items[idx:idx + 150]
+    for idx in range(0, len(items), 100):
+        batch = items[idx:idx + 100]
         try:
             r = requests.post(
                 f"{url}/api/v14/vectorize-ingest",
@@ -162,56 +162,117 @@ def sync_all_to_supabase(
     with psycopg.connect(db_url, autocommit=False) as pg:
         with pg.cursor() as cur:
             if g_key and get_db_size_mb(cur) < MAX_DB_MB:
-                # 1. Drain ALL pending program_entities without Matryoshka halfvec(384)
+                quota_hit = False
+                # 1. Embed prioritized live opportunities FIRST (scholarships, fellowships, courses, Egypt-eligible)
                 cur.execute(
                     """
-                    SELECT entity_id, canonical_name, category_l1, recurrence_pattern
-                    FROM public.program_entities
-                    WHERE embedding_384 IS NULL
-                    ORDER BY verified_tier ASC, entity_id ASC
+                    SELECT dedup_key, opportunity_name, category_l1, country, funding, iso2, egypt_eligible, zero_barrier_flag, trust_rank
+                    FROM public.opportunities
+                    WHERE status <> 'expired'
+                      AND category_l1 <> 'funder_graph'
+                      AND embedding_384 IS NULL
+                    ORDER BY
+                        CASE
+                            WHEN source_provider IN ('drive_deep_sync', 'elite_wikidata_seed', 'google_sheet_master') THEN 0
+                            WHEN category_l1 IN ('scholarships', 'fellowships_exchanges', 'courses_training', 'hackathons_competitions', 'volunteering_humanitarian')
+                                 AND NOT COALESCE(restricted_domestic, FALSE) THEN 1
+                            WHEN LOWER(egypt_eligible) = 'yes' AND NOT COALESCE(restricted_domestic, FALSE) THEN 2
+                            ELSE 3
+                        END ASC,
+                        (LOWER(egypt_eligible) = 'yes') DESC,
+                        zero_barrier_flag DESC,
+                        COALESCE(restricted_domestic, FALSE) ASC,
+                        opportunity_score DESC
                     LIMIT %s;
                     """,
-                    (ENTITIES_BATCH_LIMIT,),
+                    (EMBED_BATCH_LIMIT,),
                 )
-                ent_q = cur.fetchall()
-                quota_hit = False
-                for idx in range(0, len(ent_q), 200):
+                opp_q = cur.fetchall()
+                for idx in range(0, len(opp_q), 80):
                     if get_db_size_mb(cur) >= MAX_DB_MB:
                         counts["halted_by_storage_guard"] = True
                         break
-                    chunk_rows = ent_q[idx:idx + 200]
-                    vecs = embed_texts_batch([f"{r[1]} | {r[2]} | {r[3]}" for r in chunk_rows], g_key, dim=384)
-                    upd = [(_vec_literal(v), r[0]) for r, v in zip(chunk_rows, vecs) if v]
+                    chunk_rows = opp_q[idx:idx + 80]
+                    vecs = embed_texts_batch([f"{r[1]} | {r[2]} | {r[3]} | {r[4]}" for r in chunk_rows], g_key, dim=384)
+                    upd = []
+                    for r, v in zip(chunk_rows, vecs):
+                        if not v:
+                            continue
+                        upd.append((_vec_literal(v), r[0]))
+                        vectorize_buffer.append({
+                            "id": r[0],
+                            "values": v,
+                            "metadata": {
+                                "name": str(r[1] or "")[:120],
+                                "cat": str(r[2] or ""),
+                                "iso2": str(r[5] or "XX"),
+                                "egypt": str(r[6] or "Verify").lower() == "yes",
+                                "zb": bool(r[7]),
+                                "tr": int(r[8] or 75),
+                            },
+                        })
                     if upd:
                         cur.executemany(
-                            "UPDATE public.program_entities SET embedding_384 = %s::halfvec(384) WHERE entity_id = %s;",
+                            "UPDATE public.opportunities SET embedding_384 = %s::halfvec(384) WHERE dedup_key = %s;",
                             upd,
                         )
                         counts["new_halfvec_384_embeddings"] += len(upd)
                         pg.commit()
-                    print(f"[embed-v14] Entities 384-dim chunk {idx + len(chunk_rows)}/{len(ent_q)} embedded={len(upd)}", flush=True)
-                    if len(upd) < len(chunk_rows):
+                    print(f"[embed-v14] Opps 384-dim chunk {idx + len(chunk_rows)}/{len(opp_q)} embedded={len(upd)}", flush=True)
+                    if not upd:
                         quota_hit = True
                         break
 
-                # 2. Embed Policy Evidence Chunks (Clause-level PDF & Official Guidelines RAG)
+                # 2. Drain pending program_entities without Matryoshka halfvec(384)
+                if not counts["halted_by_storage_guard"] and not quota_hit:
+                    cur.execute(
+                        """
+                        SELECT entity_id, canonical_name, category_l1, recurrence_pattern
+                        FROM public.program_entities
+                        WHERE embedding_384 IS NULL
+                        ORDER BY verified_tier ASC, entity_id ASC
+                        LIMIT %s;
+                        """,
+                        (ENTITIES_BATCH_LIMIT,),
+                    )
+                    ent_q = cur.fetchall()
+                    for idx in range(0, len(ent_q), 80):
+                        if get_db_size_mb(cur) >= MAX_DB_MB:
+                            counts["halted_by_storage_guard"] = True
+                            break
+                        chunk_rows = ent_q[idx:idx + 80]
+                        vecs = embed_texts_batch([f"{r[1]} | {r[2]} | {r[3]}" for r in chunk_rows], g_key, dim=384)
+                        upd = [(_vec_literal(v), r[0]) for r, v in zip(chunk_rows, vecs) if v]
+                        if upd:
+                            cur.executemany(
+                                "UPDATE public.program_entities SET embedding_384 = %s::halfvec(384) WHERE entity_id = %s;",
+                                upd,
+                            )
+                            counts["new_halfvec_384_embeddings"] += len(upd)
+                            pg.commit()
+                        print(f"[embed-v14] Entities 384-dim chunk {idx + len(chunk_rows)}/{len(ent_q)} embedded={len(upd)}", flush=True)
+                        if not upd:
+                            quota_hit = True
+                            break
+
+                # 3. Embed Policy Evidence Chunks (Clause-level PDF & Official Guidelines RAG)
                 if not counts["halted_by_storage_guard"] and not quota_hit:
                     cur.execute(
                         """
                         SELECT chunk_id, section_label, chunk_text
                         FROM public.policy_evidence_chunks
                         WHERE embedding_384 IS NULL
-                        ORDER BY chunk_index ASC, chunk_id ASC
+                        ORDER BY (dedup_key IS NOT NULL) DESC, chunk_index ASC, chunk_id ASC
                         LIMIT %s;
                         """,
                         (CHUNKS_BATCH_LIMIT,),
                     )
                     chk_q = cur.fetchall()
-                    for idx in range(0, len(chk_q), 150):
+                    for idx in range(0, len(chk_q), 80):
                         if get_db_size_mb(cur) >= MAX_DB_MB:
                             counts["halted_by_storage_guard"] = True
                             break
-                        chunk_rows = chk_q[idx:idx + 150]
+                        chunk_rows = chk_q[idx:idx + 80]
                         vecs = embed_texts_batch([f"[{r[1]}] {r[2]}" for r in chunk_rows], g_key, dim=384)
                         upd = [(_vec_literal(v), r[0]) for r, v in zip(chunk_rows, vecs) if v]
                         if upd:
@@ -221,72 +282,14 @@ def sync_all_to_supabase(
                             )
                             counts["new_policy_chunk_embeddings"] += len(upd)
                             pg.commit()
-                        if len(upd) < len(chunk_rows):
+                        print(f"[embed-v14] Chunks 384-dim chunk {idx + len(chunk_rows)}/{len(chk_q)} embedded={len(upd)}", flush=True)
+                        if not upd:
                             quota_hit = True
                             break
 
-                # 3. Prioritize core 5 student/learner categories & Egypt-eligible live opportunities (384-dim)
-                if not counts["halted_by_storage_guard"] and not quota_hit:
-                    cur.execute(
-                        """
-                        SELECT dedup_key, opportunity_name, category_l1, country, funding, iso2, egypt_eligible, zero_barrier_flag, trust_rank
-                        FROM public.opportunities
-                        WHERE status <> 'expired'
-                          AND category_l1 <> 'funder_graph'
-                          AND embedding_384 IS NULL
-                        ORDER BY
-                            CASE
-                                WHEN source_provider IN ('drive_deep_sync', 'elite_wikidata_seed', 'google_sheet_master') THEN 0
-                                WHEN category_l1 IN ('scholarships', 'fellowships_exchanges', 'courses_training', 'hackathons_competitions', 'volunteering_humanitarian')
-                                     AND NOT COALESCE(restricted_domestic, FALSE) THEN 1
-                                WHEN LOWER(egypt_eligible) = 'yes' AND NOT COALESCE(restricted_domestic, FALSE) THEN 2
-                                ELSE 3
-                            END ASC,
-                            (LOWER(egypt_eligible) = 'yes') DESC,
-                            zero_barrier_flag DESC,
-                            COALESCE(restricted_domestic, FALSE) ASC,
-                            opportunity_score DESC
-                        LIMIT %s;
-                        """,
-                        (EMBED_BATCH_LIMIT,),
-                    )
-                    opp_q = cur.fetchall()
-                    for idx in range(0, len(opp_q), 200):
-                        if get_db_size_mb(cur) >= MAX_DB_MB:
-                            counts["halted_by_storage_guard"] = True
-                            break
-                        chunk_rows = opp_q[idx:idx + 200]
-                        vecs = embed_texts_batch([f"{r[1]} | {r[2]} | {r[3]} | {r[4]}" for r in chunk_rows], g_key, dim=384)
-                        upd = []
-                        for r, v in zip(chunk_rows, vecs):
-                            if not v:
-                                continue
-                            upd.append((_vec_literal(v), r[0]))
-                            vectorize_buffer.append({
-                                "id": r[0],
-                                "values": v,
-                                "metadata": {
-                                    "name": str(r[1] or "")[:120],
-                                    "cat": str(r[2] or ""),
-                                    "iso2": str(r[5] or "XX"),
-                                    "egypt": str(r[6] or "Verify").lower() == "yes",
-                                    "zb": bool(r[7]),
-                                    "tr": int(r[8] or 75),
-                                },
-                            })
-                        if upd:
-                            cur.executemany(
-                                "UPDATE public.opportunities SET embedding_384 = %s::halfvec(384) WHERE dedup_key = %s;",
-                                upd,
-                            )
-                            counts["new_halfvec_384_embeddings"] += len(upd)
-                            pg.commit()
-                        print(f"[embed-v14] Opps 384-dim chunk {idx + len(chunk_rows)}/{len(opp_q)} embedded={len(upd)}", flush=True)
-                        if len(upd) < len(chunk_rows):
-                            break
-
-                # Also push already-stored 384-dim high-value rows to Cloudflare Vectorize if requested
-                if not vectorize_buffer and VECTORIZE_SYNC_LIMIT > 0:
+                # Always top-up Cloudflare Vectorize from stored 384-dim opportunities (regardless of Gemini quota)
+                if VECTORIZE_SYNC_LIMIT > len(vectorize_buffer):
+                    seen_ids = {v["id"] for v in vectorize_buffer}
                     cur.execute(
                         """
                         SELECT dedup_key, embedding_384::TEXT, opportunity_name, category_l1, iso2, egypt_eligible, zero_barrier_flag, trust_rank
@@ -298,6 +301,8 @@ def sync_all_to_supabase(
                         (VECTORIZE_SYNC_LIMIT,),
                     )
                     for r in cur.fetchall():
+                        if r[0] in seen_ids:
+                            continue
                         vals = _parse_pg_halfvec(r[1])
                         if vals and len(vals) == 384:
                             vectorize_buffer.append({

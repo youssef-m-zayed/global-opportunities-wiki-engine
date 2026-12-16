@@ -57,6 +57,13 @@ CREATE INDEX IF NOT EXISTS idx_pec_tsv_gin_v14  ON public.policy_evidence_chunks
 CREATE INDEX IF NOT EXISTS idx_pec_vec384_v14   ON public.policy_evidence_chunks USING hnsw (embedding_384 halfvec_cosine_ops)
     WHERE embedding_384 IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS idx_opp_funder_domain_v14 ON public.opportunities (funder_domain);
+CREATE INDEX IF NOT EXISTS idx_opp_id_v14 ON public.opportunities (id);
+CREATE INDEX IF NOT EXISTS idx_org_search_tsv_v14 ON public.organizations
+    USING gin (to_tsvector('english', coalesce(canonical_name, '') || ' ' || coalesce(org_type, '')));
+CREATE INDEX IF NOT EXISTS idx_ent_lower_name_v14 ON public.program_entities (LOWER(canonical_name));
+CREATE INDEX IF NOT EXISTS idx_pc_entity_updated_v14 ON public.program_cycles (entity_id, updated_at DESC);
+
 ALTER TABLE public.policy_evidence_chunks ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON public.policy_evidence_chunks TO anon, authenticated;
 DROP POLICY IF EXISTS public_read_only_policy_chunks ON public.policy_evidence_chunks;
@@ -313,6 +320,7 @@ LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = public
+SET statement_timeout = '12s'
 AS $$
 #variable_conflict use_column
 DECLARE
@@ -389,7 +397,7 @@ BEGIN
             b.provenance_tier, b.trust_rank, b.scam_risk_flags,
             b.predicted_next_open_month, b.cycle_stability_score,
             COALESCE((SELECT org.canonical_name FROM public.organizations org WHERE org.domain = b.funder_domain LIMIT 1), b.funder_domain) AS org_canonical_name,
-            (SELECT LEFT(pec.chunk_text, 240) FROM public.policy_evidence_chunks pec WHERE pec.dedup_key = b.dedup_key OR pec.entity_id = b.id ORDER BY pec.chunk_index ASC LIMIT 1) AS evidence_snippet,
+            (SELECT LEFT(pec.chunk_text, 240) FROM public.policy_evidence_chunks pec WHERE pec.dedup_key = b.dedup_key ORDER BY pec.chunk_index ASC LIMIT 1) AS evidence_snippet,
             COALESCE(proof.val->>'verdict', 'UNVERIFIED') AS eligibility_verdict,
             proof.val AS eligibility_proof
         FROM browse_hits b
@@ -491,7 +499,7 @@ BEGIN
     ),
     clause_hits AS (
         SELECT
-            COALESCE(pec.dedup_key, o.dedup_key) AS dedup_key,
+            pec.dedup_key,
             LEFT(pec.chunk_text, 240) AS snippet,
             ROW_NUMBER() OVER (
                 ORDER BY
@@ -501,8 +509,15 @@ BEGIN
                     END DESC
             ) AS r_clause
         FROM public.policy_evidence_chunks pec
-        LEFT JOIN public.opportunities o ON (o.dedup_key = pec.dedup_key OR o.id = pec.entity_id)
-        WHERE (pec.dedup_key IS NOT NULL OR o.dedup_key IS NOT NULL)
+        JOIN public.opportunities o ON o.dedup_key = pec.dedup_key
+        WHERE pec.dedup_key IS NOT NULL
+          AND o.status <> 'expired' AND o.category_l1 <> 'funder_graph'
+          AND (o.deadline_iso IS NULL OR o.deadline_iso >= CURRENT_DATE)
+          AND (v_cat IS NULL OR o.category_l1 = v_cat)
+          AND (v_cntry IS NULL OR UPPER(o.iso2::TEXT) = v_cntry OR UPPER(o.country) LIKE '%' || v_cntry || '%')
+          AND (NOT only_egypt OR LOWER(o.egypt_eligible) = 'yes')
+          AND (max_fee_usd IS NULL OR o.fee_usd <= max_fee_usd)
+          AND (NOT no_ielts_only OR LOWER(o.ielts_req) NOT LIKE 'yes%')
           AND (
               (query_embedding_384 IS NOT NULL AND pec.embedding_384 IS NOT NULL)
               OR (v_ts_or IS NOT NULL AND pec.search_tsv @@ to_tsquery('english', v_ts_or))
@@ -515,23 +530,28 @@ BEGIN
         WHERE ch.dedup_key IS NOT NULL
         ORDER BY ch.dedup_key, ch.r_clause ASC
     ),
+    matched_orgs AS MATERIALIZED (
+        SELECT org.domain, org.canonical_name, org.trust_score
+        FROM public.organizations org
+        WHERE v_ts_or IS NOT NULL
+          AND to_tsvector('english', coalesce(org.canonical_name, '') || ' ' || coalesce(org.org_type, '')) @@ to_tsquery('english', v_ts_or)
+        LIMIT 30
+    ),
     graph_hits AS (
-        -- 2-hop GraphRAG: Organizations + Master Graph Edges pointing to high-match entities/opps
+        -- 2-hop GraphRAG: Matched Organizations joined via indexed funder_domain
         SELECT DISTINCT ON (o.dedup_key)
             o.dedup_key,
-            COALESCE(org.canonical_name, o.funder_domain) AS org_name,
-            ROW_NUMBER() OVER (ORDER BY COALESCE(org.trust_score, o.trust_rank, 80) DESC, o.opportunity_score DESC) AS r_graph
-        FROM public.opportunities o
-        JOIN public.organizations org ON org.domain = o.funder_domain
-        WHERE v_q IS NOT NULL
-          AND o.status <> 'expired' AND o.category_l1 <> 'funder_graph'
+            COALESCE(mo.canonical_name, o.funder_domain) AS org_name,
+            ROW_NUMBER() OVER (ORDER BY COALESCE(mo.trust_score, o.trust_rank, 80) DESC, o.opportunity_score DESC) AS r_graph
+        FROM matched_orgs mo
+        JOIN public.opportunities o ON o.funder_domain = mo.domain
+        WHERE o.status <> 'expired' AND o.category_l1 <> 'funder_graph'
           AND (o.deadline_iso IS NULL OR o.deadline_iso >= CURRENT_DATE)
           AND (v_cat IS NULL OR o.category_l1 = v_cat)
           AND (v_cntry IS NULL OR UPPER(o.iso2::TEXT) = v_cntry OR UPPER(o.country) LIKE '%' || v_cntry || '%')
           AND (NOT only_egypt OR LOWER(o.egypt_eligible) = 'yes')
           AND (max_fee_usd IS NULL OR o.fee_usd <= max_fee_usd)
           AND (NOT no_ielts_only OR LOWER(o.ielts_req) NOT LIKE 'yes%')
-          AND to_tsvector('english', coalesce(org.canonical_name, '') || ' ' || coalesce(org.org_type, '')) @@ to_tsquery('english', v_ts_or)
         LIMIT 60
     ),
     candidates AS (
@@ -550,8 +570,8 @@ BEGIN
     scored AS (
         SELECT
             o.*,
-            COALESCE(gh.org_name, (SELECT org.canonical_name FROM public.organizations org WHERE org.domain = o.funder_domain LIMIT 1), o.funder_domain) AS resolved_org,
-            COALESCE(cb.snippet, (SELECT LEFT(pec.chunk_text, 240) FROM public.policy_evidence_chunks pec WHERE pec.dedup_key = o.dedup_key OR pec.entity_id = o.id ORDER BY pec.chunk_index ASC LIMIT 1)) AS resolved_snippet,
+            gh.org_name AS graph_org_name,
+            cb.snippet AS clause_snippet,
             (
                 COALESCE(2.2 / (60.0 + eh.r_exact), 0.0)
                 + COALESCE(1.0 / (60.0 + fh.r_fts), 0.0)
@@ -580,6 +600,14 @@ BEGIN
                 + (CASE WHEN (v_intent_egypt OR only_egypt) AND LOWER(o.egypt_eligible) = 'yes' THEN 0.15 ELSE 0.0 END)
                 + (CASE WHEN (v_intent_egypt OR only_egypt) AND LOWER(o.egypt_eligible) = 'no' THEN -0.35 ELSE 0.0 END)
                 + (CASE WHEN o.restricted_domestic AND NOT v_intent_clinical THEN -0.45 ELSE 0.0 END)
+                + (CASE WHEN EXISTS (
+                    SELECT 1
+                    FROM public.program_entities pe
+                    JOIN public.program_cycles pc ON pc.entity_id = pe.entity_id
+                    JOIN public.eligibility_rules er ON er.cycle_id = pc.cycle_id
+                    WHERE (pe.entity_id = o.id OR LOWER(pe.canonical_name) = LOWER(o.opportunity_name))
+                      AND UPPER(COALESCE(NULLIF(TRIM(profile_nationality), ''), 'EG')) = ANY(er.eligible_iso2_deny)
+                ) THEN -0.65 ELSE 0.0 END)
             ) AS rrf_score,
             COUNT(*) OVER () AS total_cnt
         FROM candidates c
@@ -590,9 +618,25 @@ BEGIN
         LEFT JOIN clause_best cb ON cb.dedup_key = c.dedup_key
         LEFT JOIN graph_hits gh ON gh.dedup_key = c.dedup_key
     ),
-    paged AS (
+    top_pool AS (
         SELECT * FROM scored
         ORDER BY rrf_score DESC, opportunity_score DESC
+        LIMIT GREATEST(v_lim + v_off + 20, 40)
+    ),
+    proved AS (
+        SELECT
+            tp.*,
+            proof.val AS proof_val,
+            COALESCE(proof.val->>'verdict', 'UNVERIFIED') AS proof_verdict
+        FROM top_pool tp
+        CROSS JOIN LATERAL (SELECT public.evaluate_eligibility_proof(tp.dedup_key, profile_nationality, profile_age, profile_degree, profile_gpa, NULL, max_fee_usd) AS val) proof
+    ),
+    paged AS (
+        SELECT * FROM proved
+        ORDER BY
+            (CASE proof_verdict WHEN 'ELIGIBLE' THEN 0 WHEN 'CONDITIONAL' THEN 1 WHEN 'UNVERIFIED' THEN 2 ELSE 3 END) ASC,
+            rrf_score DESC,
+            opportunity_score DESC
         LIMIT v_lim OFFSET v_off
     )
     SELECT
@@ -606,13 +650,15 @@ BEGIN
         p.restricted_domestic, p.opportunity_type,
         p.provenance_tier, p.trust_rank, p.scam_risk_flags,
         p.predicted_next_open_month, p.cycle_stability_score,
-        p.resolved_org AS org_canonical_name,
-        p.resolved_snippet AS evidence_snippet,
-        COALESCE(proof.val->>'verdict', 'UNVERIFIED') AS eligibility_verdict,
-        proof.val AS eligibility_proof
+        COALESCE(p.graph_org_name, (SELECT org.canonical_name FROM public.organizations org WHERE org.domain = p.funder_domain LIMIT 1), p.funder_domain) AS org_canonical_name,
+        COALESCE(p.clause_snippet, (SELECT LEFT(pec.chunk_text, 240) FROM public.policy_evidence_chunks pec WHERE pec.dedup_key = p.dedup_key ORDER BY pec.chunk_index ASC LIMIT 1)) AS evidence_snippet,
+        p.proof_verdict AS eligibility_verdict,
+        p.proof_val AS eligibility_proof
     FROM paged p
-    CROSS JOIN LATERAL (SELECT public.evaluate_eligibility_proof(p.dedup_key, profile_nationality, profile_age, profile_degree, profile_gpa, NULL, max_fee_usd) AS val) proof
-    ORDER BY p.rrf_score DESC, p.opportunity_score DESC;
+    ORDER BY
+        (CASE p.proof_verdict WHEN 'ELIGIBLE' THEN 0 WHEN 'CONDITIONAL' THEN 1 WHEN 'UNVERIFIED' THEN 2 ELSE 3 END) ASC,
+        p.rrf_score DESC,
+        p.opportunity_score DESC;
 END;
 $$;
 
