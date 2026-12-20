@@ -88,8 +88,19 @@ def test_crossref_funder_parser_and_integration():
         assert tok in html, f"Missing {tok} in docs/index.html"
 
 
+def test_partitioned_slice_cursors():
+    from connectors.nih_reporter import decode_slice_cursor
+    from connectors.eu_funding_tenders import decode_eu_cursor
+
+    assert decode_slice_cursor(None, 15000) == (0, 0)
+    assert decode_slice_cursor("2:3400", 0) == (2, 3400)
+    assert decode_eu_cursor(None, 101) == (0, 1)
+    assert decode_eu_cursor("3:12", 1) == (3, 12)
+
+
 if __name__ == "__main__":
     test_corroboration_score_and_conflict_detection()
     test_growth_velocity_ledger_deltas()
     test_crossref_funder_parser_and_integration()
-    print("V16_CORROBORATION_OBSERVATORY_TESTS=PASS (cross-source conflicts, corroboration score, velocity ledger, Crossref 45K & UI verified)")
+    test_partitioned_slice_cursors()
+    print("V16_CORROBORATION_OBSERVATORY_TESTS=PASS (cross-source conflicts, corroboration score, velocity ledger, Crossref 45K, partitioned NIH/EU cursors & UI verified)")
