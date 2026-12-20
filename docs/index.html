@@ -894,9 +894,11 @@
                 p_degree: userProfile.level || null,
               }),
             });
-        if (!dossier && oRow.dedup_key) {
+          } catch {}
+        }
+        if (!dossier && row.dedup_key) {
           try {
-            const revs = await sbFetch(`/opportunity_revisions?dedup_key=eq.${encodeURIComponent(oRow.dedup_key)}&order=detected_at.desc&limit=5`);
+            const revs = await sbFetch(`/opportunity_revisions?dedup_key=eq.${encodeURIComponent(row.dedup_key)}&order=detected_at.desc&limit=5`);
             if (Array.isArray(revs) && revs.length) dossier = { revisions: revs };
           } catch {}
         }
