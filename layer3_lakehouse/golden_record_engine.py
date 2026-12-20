@@ -39,13 +39,45 @@ def build_golden_lakehouse(
     )
 
     con.execute(
-        """
+        r"""
         CREATE TABLE golden_records AS
-        WITH clustered AS (
+        WITH base AS (
             SELECT
                 *,
-                COALESCE(iso2, 'XX') || '|' || COALESCE(NULLIF(simhash64, ''), dedup_key) AS cluster_key
+                COALESCE(NULLIF(LOWER(TRIM(regexp_replace(regexp_replace(COALESCE(official_url, ''), '^https?://(www\.)?', ''), '[?#].*$', ''))), ''), '') AS norm_url,
+                LEFT(regexp_replace(LOWER(TRIM(regexp_replace(COALESCE(opportunity_name, ''), '[^a-zA-Z0-9 ]+', ' ', 'g'))), '\s+', ' ', 'g'), 72) AS norm_title,
+                COALESCE(iso2, 'XX') || '|' || COALESCE(NULLIF(simhash64, ''), dedup_key) AS sh_key
             FROM v6_src
+        ),
+        url_merged AS (
+            SELECT
+                *,
+                CASE
+                    WHEN LENGTH(norm_url) >= 16 AND norm_url LIKE '%/%' THEN 'url|' || norm_url
+                    ELSE sh_key
+                END AS url_key
+            FROM base
+        ),
+        pass1 AS (
+            SELECT
+                *,
+                MIN(dedup_key) OVER (PARTITION BY sh_key) AS grp_sh
+            FROM url_merged
+        ),
+        pass2 AS (
+            SELECT
+                *,
+                MIN(grp_sh) OVER (PARTITION BY url_key) AS grp_url
+            FROM pass1
+        ),
+        keyed AS (
+            SELECT
+                *,
+                CASE
+                    WHEN LENGTH(norm_title) >= 18 THEN MIN(grp_url) OVER (PARTITION BY COALESCE(iso2, 'XX') || '|' || norm_title)
+                    ELSE grp_url
+                END AS cluster_key
+            FROM pass2
         ),
         ranked AS (
             SELECT
@@ -54,7 +86,7 @@ def build_golden_lakehouse(
                     PARTITION BY cluster_key
                     ORDER BY opportunity_score DESC, source_trust DESC, dedup_key ASC
                 ) AS rn
-            FROM clustered
+            FROM keyed
         ),
         agg AS (
             SELECT
@@ -63,7 +95,7 @@ def build_golden_lakehouse(
                 string_agg(DISTINCT source_provider, '|') AS source_providers,
                 to_json(list(DISTINCT official_url)) AS all_source_urls,
                 COUNT(*) AS cluster_member_count
-            FROM clustered
+            FROM keyed
             GROUP BY cluster_key
         )
         SELECT

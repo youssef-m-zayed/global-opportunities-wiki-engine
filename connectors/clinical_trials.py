@@ -1,15 +1,20 @@
-"""ClinicalTrials.gov API v2 connector (500K+ global clinical research studies) — $0, no API key."""
+"""ClinicalTrials.gov API v2 connector (95K+ recruiting studies) — v15 stateful pageToken cursor ($0, no key)."""
 import os
+from pathlib import Path
 import requests
 from connectors.common import build_record, write_ndjson
+from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 ENDPOINT = "https://clinicaltrials.gov/api/v2/studies"
-MAX_STUDIES = int(os.getenv("CLINICALTRIALS_MAX_ROWS", "500"))
+MAX_STUDIES = int(os.getenv("CLINICALTRIALS_MAX_ROWS", "2500"))
 
 
 def fetch_clinical_trials(max_rows: int = MAX_STUDIES) -> list[dict]:
+    c_key = "clinical_trials_v15"
+    cur = get_cursor(c_key, default_page=1)
+    next_token = cur.get("next_cursor") or None
+    page_num = int(cur.get("last_page", 1))
     records: list[dict] = []
-    next_token = None
 
     while len(records) < max_rows:
         params = {
@@ -19,11 +24,20 @@ def fetch_clinical_trials(max_rows: int = MAX_STUDIES) -> list[dict]:
         if next_token:
             params["pageToken"] = next_token
 
-        resp = requests.get(ENDPOINT, params=params, timeout=30)
-        resp.raise_for_status()
-        payload = resp.json()
+        try:
+            resp = requests.get(ENDPOINT, params=params, timeout=30)
+            if resp.status_code != 200:
+                print(f"[clinical_trials-v15] HTTP {resp.status_code}; keeping {len(records)} rows.")
+                break
+            payload = resp.json()
+        except Exception as exc:
+            print(f"[clinical_trials-v15] Error ({exc}); keeping {len(records)} rows.")
+            break
+
         studies = payload.get("studies", [])
         if not studies:
+            next_token = None
+            page_num = 1
             break
 
         for study in studies:
@@ -62,13 +76,22 @@ def fetch_clinical_trials(max_rows: int = MAX_STUDIES) -> list[dict]:
             if len(records) >= max_rows:
                 break
 
+        page_num += 1
         next_token = payload.get("nextPageToken")
         if not next_token:
+            page_num = 1
             break
 
+    advance_cursor(
+        c_key,
+        next_page=page_num,
+        next_cursor=next_token or "",
+        discovered_delta=len(records),
+        shard_file=Path(SHARD_STATE_DIR) / "clinical_trials.json",
+    )
+    print(f"[clinical_trials-v15] rows={len(records)}, next_page={page_num}, has_token={bool(next_token)}")
     return records
 
 
 if __name__ == "__main__":
-    rows = fetch_clinical_trials()
-    write_ndjson("clinical_trials.ndjson", rows)
+    write_ndjson("clinical_trials.ndjson", fetch_clinical_trials())

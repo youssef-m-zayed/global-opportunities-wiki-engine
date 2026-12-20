@@ -1,4 +1,5 @@
 """Layer 4B (v12): 195-Country Sovereign ccTLD Common Crawl Discovery Swarm ($0)."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,8 +10,8 @@ from layer4_quality_engine.classifier_and_scorer import enrich_record
 from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 COUNTRY_TLDS_JSON = Path(os.getenv("COUNTRY_TLDS_195_JSON", "seeds/country_tlds_195.json"))
-COUNTRIES_PER_RUN = int(os.getenv("SOVEREIGN_COUNTRIES_PER_RUN", "10"))
-CDX_LIMIT_PER_PATTERN = int(os.getenv("SOVEREIGN_CDX_LIMIT", "15"))
+COUNTRIES_PER_RUN = int(os.getenv("SOVEREIGN_COUNTRIES_PER_RUN", "12"))
+CDX_LIMIT_PER_PATTERN = int(os.getenv("SOVEREIGN_CDX_LIMIT", "35"))
 SHARD_INDEX = int(os.getenv("SHARD_INDEX", "0"))
 SHARD_TOTAL = max(1, int(os.getenv("SHARD_TOTAL", "1")))
 
@@ -72,52 +73,53 @@ def run() -> list[dict]:
         tlds = c_meta.get("tlds") or []
         if not tlds:
             continue
-        primary_tld = tlds[0].lstrip(".")
-        for slug_pat in MULTILINGUAL_PATH_SLUGS[:4]:
-            cdx_pattern = f"*.{primary_tld}/{slug_pat}"
-            try:
-                r = requests.get(
-                    cdx_api,
-                    params={"url": cdx_pattern, "output": "json", "filter": "status:200", "limit": CDX_LIMIT_PER_PATTERN},
-                    timeout=18,
-                )
-                if r.status_code != 200:
-                    continue
-                for line in r.text.splitlines():
-                    if not line.strip():
-                        continue
-                    try:
-                        meta = json.loads(line)
-                    except Exception:
-                        continue
-                    page_url = (meta.get("url") or "").strip()
-                    if not page_url:
-                        continue
-                    slug = page_url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").replace("_", " ").title()
-                    title = f"{cname}: {slug[:90] or 'National Scholarship & Grant Portal'}"
-                    rec = build_record(
-                        source_id=f"SOV-{iso2}-{abs(hash(page_url)) % 10**9}",
-                        title=title,
-                        country=cname,
-                        iso2=iso2,
-                        region=region,
-                        track="degree_scholarship" if ("scholar" in page_url.lower() or "bourse" in page_url.lower() or "beca" in page_url.lower()) else "research_grant",
-                        apply_with=f"{cname} Official Academic/Gov Portal",
-                        funding="Institutional / Sovereign Funding (Check Portal)",
-                        deadline="Check Portal",
-                        official_url=page_url,
-                        ielts_req="Varies",
-                        fee_usd=0.0,
-                        egypt_eligible="Yes" if iso2 == "EG" else "Verify",
-                        description=f"Sovereign discovery in {cname} ({iso2}) via {primary_tld} ({cc_id}).",
-                        source_trust=92,
+        for primary_tld in [t.lstrip(".") for t in tlds[:2] if t]:
+            for slug_pat in MULTILINGUAL_PATH_SLUGS:
+                cdx_pattern = f"*.{primary_tld}/{slug_pat}"
+                try:
+                    r = requests.get(
+                        cdx_api,
+                        params={"url": cdx_pattern, "output": "json", "filter": "status:200", "limit": CDX_LIMIT_PER_PATTERN},
+                        timeout=18,
                     )
-                    rec["source_provider"] = "country_sovereign_195"
-                    rec["provenance_tier"] = "TIER_1_OFFICIAL"
-                    rec["discovery_source"] = page_url
-                    records.append(enrich_record(rec))
-            except Exception:
-                continue
+                    if r.status_code != 200:
+                        continue
+                    for line in r.text.splitlines():
+                        if not line.strip():
+                            continue
+                        try:
+                            meta = json.loads(line)
+                        except Exception:
+                            continue
+                        page_url = (meta.get("url") or "").strip()
+                        if not page_url:
+                            continue
+                        slug = page_url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").replace("_", " ").title()
+                        title = f"{cname}: {slug[:90] or 'National Scholarship & Grant Portal'}"
+                        url_hash = hashlib.sha256(page_url.encode("utf-8", errors="ignore")).hexdigest()[:12]
+                        rec = build_record(
+                            source_id=f"SOV-{iso2}-{url_hash}",
+                            title=title,
+                            country=cname,
+                            iso2=iso2,
+                            region=region,
+                            track="degree_scholarship" if ("scholar" in page_url.lower() or "bourse" in page_url.lower() or "beca" in page_url.lower() or "bursar" in page_url.lower()) else "research_grant",
+                            apply_with=f"{cname} Official Academic/Gov Portal",
+                            funding="Institutional / Sovereign Funding (Check Portal)",
+                            deadline="Check Portal",
+                            official_url=page_url,
+                            ielts_req="Varies",
+                            fee_usd=0.0,
+                            egypt_eligible="Yes" if iso2 == "EG" else "Verify",
+                            description=f"Sovereign discovery in {cname} ({iso2}) via {primary_tld} ({cc_id}).",
+                            source_trust=92,
+                        )
+                        rec["source_provider"] = "country_sovereign_195"
+                        rec["provenance_tier"] = "TIER_1_OFFICIAL"
+                        rec["discovery_source"] = page_url
+                        records.append(enrich_record(rec))
+                except Exception:
+                    continue
 
     shard_file = Path(SHARD_STATE_DIR) / f"country_sovereign_swarm_s{SHARD_INDEX}.json"
     advance_cursor(c_key, next_page=next_idx, last_cc_index=cc_id, discovered_delta=len(records), shard_file=shard_file)

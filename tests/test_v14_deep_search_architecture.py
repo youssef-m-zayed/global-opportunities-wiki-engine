@@ -88,6 +88,24 @@ def test_v14_edge_worker_and_ui_integration():
     ):
         assert tok in html, f"Missing {tok} in docs/index.html"
 
+    # Syntax-check every inline <script> block if node is available
+    import os
+    import re
+    import shutil
+    import subprocess
+    if shutil.which("node"):
+        for idx, block in enumerate(re.findall(r"<script[^>]*>([\s\S]*?)</script>", html)):
+            if not block.strip():
+                continue
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+                tf.write(block)
+                tpath = tf.name
+            try:
+                res = subprocess.run(["node", "--check", tpath], capture_output=True, text=True)
+                assert res.returncode == 0, f"JS syntax error in docs/index.html script[{idx}]: {res.stderr}"
+            finally:
+                os.unlink(tpath)
+
     # Helper sanity check
     assert _parse_pg_halfvec("[0.1,-0.2,0.3]") == [0.1, -0.2, 0.3]
     assert embed_texts_batch(["test"], api_key="", dim=384) == [None]

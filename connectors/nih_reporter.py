@@ -1,29 +1,43 @@
-"""NIH RePORTER API v2 connector (Millions of biomedical research grants/labs) — $0, no API key."""
+"""NIH RePORTER API v2 connector (151K+ active biomedical grants/labs) — v15 stateful offset cursor ($0, no key)."""
 import os
+from pathlib import Path
 import requests
 from connectors.common import build_record, write_ndjson
+from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 ENDPOINT = "https://api.reporter.nih.gov/v2/projects/search"
-MAX_ROWS = int(os.getenv("NIH_MAX_ROWS", "500"))
+MAX_ROWS = int(os.getenv("NIH_MAX_ROWS", "2500"))
 
 
 def fetch_nih_projects(max_rows: int = MAX_ROWS) -> list[dict]:
+    c_key = "nih_reporter_v15"
+    cur = get_cursor(c_key, default_page=0)
+    offset = max(0, int(cur.get("last_page", 0)))
     records: list[dict] = []
-    offset = 0
     page_size = min(100, max_rows)
 
     while len(records) < max_rows:
         body = {
-            "criteria": {"fiscal_years": [2026, 2027]},
+            "criteria": {"fiscal_years": [2025, 2026, 2027]},
             "offset": offset,
             "limit": page_size,
             "sort_field": "award_notice_date",
             "sort_order": "desc",
         }
-        resp = requests.post(ENDPOINT, json=body, timeout=30)
-        resp.raise_for_status()
-        results = resp.json().get("results", [])
+        try:
+            resp = requests.post(ENDPOINT, json=body, timeout=30)
+            if resp.status_code != 200:
+                print(f"[nih-v15] HTTP {resp.status_code} at offset {offset}; keeping {len(records)} rows.")
+                break
+            payload = resp.json()
+        except Exception as exc:
+            print(f"[nih-v15] Error at offset {offset} ({exc}); keeping {len(records)} rows.")
+            break
+
+        results = payload.get("results", [])
+        total = int(((payload.get("meta") or {}).get("total")) or 0)
         if not results:
+            offset = 0
             break
 
         for proj in results:
@@ -58,12 +72,19 @@ def fetch_nih_projects(max_rows: int = MAX_ROWS) -> list[dict]:
                 break
 
         offset += len(results)
-        if len(results) < page_size:
+        if len(results) < page_size or (total and offset >= total):
+            offset = 0
             break
 
+    advance_cursor(
+        c_key,
+        next_page=offset,
+        discovered_delta=len(records),
+        shard_file=Path(SHARD_STATE_DIR) / "nih_reporter.json",
+    )
+    print(f"[nih-v15] rows={len(records)}, next_offset={offset}")
     return records
 
 
 if __name__ == "__main__":
-    rows = fetch_nih_projects()
-    write_ndjson("nih_reporter.ndjson", rows)
+    write_ndjson("nih_reporter.ndjson", fetch_nih_projects())

@@ -234,6 +234,9 @@ jobs:
           rev = Path("data/archive/opportunity_revisions.parquet")
           if rev.exists():
               api.upload_file(path_or_fileobj=str(rev), path_in_repo="archive/opportunity_revisions.parquet", repo_id=repo, repo_type="dataset", commit_message="chore(v13): backfill opportunity_revisions.parquet")
+          for sf in (Path("state/crawl_checkpoints.json"), Path("state/connector_health.json"), Path("seeds/auto_discovered_sources.json")):
+              if sf.exists():
+                  api.upload_file(path_or_fileobj=str(sf), path_in_repo=f"state/{sf.name}", repo_id=repo, repo_type="dataset", commit_message=f"chore(v15): persist daily backfill {sf.name}")
           PY
       - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
         uses: softprops/action-gh-release@v2

@@ -7,7 +7,7 @@ from layer4_quality_engine.classifier_and_scorer import enrich_record
 from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 ENDPOINT = "https://api.nsf.gov/services/v1/awards.json"
-MAX_ROWS = int(os.getenv("NSF_HARVESTER_MAX_ROWS", "400"))
+MAX_ROWS = int(os.getenv("NSF_HARVESTER_MAX_ROWS", "1000"))
 
 
 def parse_nsf_award(aw: dict) -> dict | None:
@@ -53,7 +53,7 @@ def run(max_rows: int = MAX_ROWS) -> list[dict]:
     c_key = "nsf_awards_offset_v13"
     cur = get_cursor(c_key, default_page=1)
     offset = max(1, int(cur.get("last_page", 1)))
-    if offset > 15000:
+    if offset > 250000:
         offset = 1
 
     records: list[dict] = []

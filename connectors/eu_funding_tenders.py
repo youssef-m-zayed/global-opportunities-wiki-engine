@@ -1,16 +1,25 @@
-"""EU Funding & Tenders Portal (SEDIA API) — Horizon Europe, Erasmus+, ESC, Digital Europe ($0)."""
+"""EU Funding & Tenders Portal (SEDIA API — 4.3M+ calls/grants/tenders) — v15 stateful page cursor ($0)."""
 import os
 import time
+from pathlib import Path
 import requests
 from connectors.common import build_record, write_ndjson
+from state.checkpoint_manager import SHARD_STATE_DIR, advance_cursor, get_cursor
 
 ENDPOINT = "https://api.tech.ec.europa.eu/search-api/prod/rest/search"
-MAX_PAGES = int(os.getenv("EU_TENDERS_MAX_PAGES", "40"))
+MAX_PAGES = int(os.getenv("EU_TENDERS_MAX_PAGES", "25"))
 
 
 def fetch_eu_calls(max_pages: int = MAX_PAGES) -> list[dict]:
+    c_key = "eu_funding_tenders_v15"
+    cur = get_cursor(c_key, default_page=1)
+    start_page = max(1, int(cur.get("last_page", 1)))
+    if start_page > 1000:
+        start_page = 1
+
     records: list[dict] = []
-    for page in range(1, max_pages + 1):
+    next_page = start_page
+    for page in range(start_page, start_page + max_pages):
         params = {
             "apiKey": "SEDIA",
             "text": "***",
@@ -21,19 +30,20 @@ def fetch_eu_calls(max_pages: int = MAX_PAGES) -> list[dict]:
             resp = requests.post(
                 ENDPOINT,
                 params=params,
-                headers={"User-Agent": "GlobalOpportunitiesWiki/5.0"},
+                headers={"User-Agent": "GlobalOpportunitiesWiki/15.0"},
                 timeout=30,
             )
             if resp.status_code in (429, 500, 502, 503, 504):
-                print(f"[eu_tenders] HTTP {resp.status_code} at page {page}; keeping {len(records)} rows.")
+                print(f"[eu_tenders-v15] HTTP {resp.status_code} at page {page}; keeping {len(records)} rows.")
                 break
             resp.raise_for_status()
             results = resp.json().get("results", [])
         except Exception as exc:
-            print(f"[eu_tenders] Stopped at page {page} ({exc}); keeping {len(records)} rows.")
+            print(f"[eu_tenders-v15] Stopped at page {page} ({exc}); keeping {len(records)} rows.")
             break
 
         if not results:
+            next_page = 1
             break
 
         for item in results:
@@ -63,8 +73,16 @@ def fetch_eu_calls(max_pages: int = MAX_PAGES) -> list[dict]:
                     source_trust=99,
                 )
             )
-        time.sleep(0.3)
+        next_page = page + 1
+        time.sleep(0.25)
 
+    advance_cursor(
+        c_key,
+        next_page=next_page,
+        discovered_delta=len(records),
+        shard_file=Path(SHARD_STATE_DIR) / "eu_funding_tenders.json",
+    )
+    print(f"[eu_tenders-v15] rows={len(records)}, next_page={next_page}")
     return records
 
 

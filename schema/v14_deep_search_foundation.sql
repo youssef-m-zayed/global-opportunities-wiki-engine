@@ -582,6 +582,8 @@ BEGIN
                 + (CASE WHEN o.provenance_tier = 'TIER_1_OFFICIAL' THEN 0.035 * (COALESCE(o.trust_rank, 80)::DOUBLE PRECISION / 100.0) ELSE 0.0 END)
                 + (CASE WHEN array_length(o.scam_risk_flags, 1) > 0 THEN -0.25 ELSE 0.0 END)
                 + (CASE WHEN v_intent_scholarship AND o.category_l1 IN ('scholarships', 'fellowships_exchanges') THEN 0.22 ELSE 0.0 END)
+                + (CASE WHEN (COALESCE(query_text, '') ~* '\m(scholarship|scholarships|bursary)\M') AND NOT (COALESCE(query_text, '') ~* '\m(fellowship|exchange|erasmus)\M') AND o.category_l1 = 'scholarships' THEN 0.09 ELSE 0.0 END)
+                + (CASE WHEN (v_intent_egypt OR only_egypt) AND LOWER(o.opportunity_name) ~ '\m(lebanon|jordan|tunisia|morocco|iraq|syria|palestine|yemen|sudan)\M' AND LOWER(o.opportunity_name) !~ '\m(egypt|egyptian)\M' THEN -0.18 ELSE 0.0 END)
                 + (CASE WHEN v_intent_scholarship AND o.fee_usd = 0 AND (o.deadline_iso IS NULL OR o.deadline_iso >= CURRENT_DATE) THEN 0.05 ELSE 0.0 END)
                 + (CASE WHEN v_intent_scholarship AND o.source_provider IN ('elite_wikidata_seed', 'drive_deep_sync') THEN 0.04 ELSE 0.0 END)
                 + (CASE WHEN v_intent_scholarship AND o.category_l1 = 'research_clinical' THEN -0.45 ELSE 0.0 END)
