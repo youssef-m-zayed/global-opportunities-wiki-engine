@@ -439,6 +439,18 @@ async function handleRequest(request, env, ctx) {
       });
     }
 
+    // v16 Planetary Corroboration & Growth Velocity Observatory endpoints
+    if (url.pathname === "/api/v16/corroboration") {
+      const apiBase = base.replace(/\/data\/?$/, "/api/v1");
+      const r = await fetch(`${apiBase}/corroboration.json`, { cf: { cacheTtl: 180 } });
+      return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=180" }) });
+    }
+    if (url.pathname === "/api/v16/velocity") {
+      const apiBase = base.replace(/\/data\/?$/, "/api/v1");
+      const r = await fetch(`${apiBase}/growth_velocity.json`, { cf: { cacheTtl: 180 } });
+      return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=180" }) });
+    }
+
     // Legacy v6/v10 Edge endpoints preserved
     if (url.pathname === "/api/stats") {
       const r = await fetch(`${base}/stats.json`, { cf: { cacheTtl: 300 } });

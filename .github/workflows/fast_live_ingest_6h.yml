@@ -44,6 +44,7 @@ jobs:
           - global_aggregators_swarm
           - reddit_github_opportunities
           - google_sheet_master_bridge
+          - crossref_funders_registry
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -132,6 +133,8 @@ jobs:
           python layer2_deep_extractor/autonomous_source_discoverer.py
           python layer4_quality_engine/connector_health_watchdog.py
           python layer3_lakehouse/export_open_api_v1.py
+          python layer3_lakehouse/corroboration_engine.py
+          python layer4_quality_engine/growth_velocity_tracker.py
           python layer4_quality_engine/data_quality_monitor.py
       - name: Publish Cumulative Lakehouse + v9 Snapshots & State to Hugging Face Datasets
         continue-on-error: true
@@ -174,6 +177,12 @@ jobs:
           rev_pq = Path("data/archive/opportunity_revisions.parquet")
           if rev_pq.exists():
               api.upload_file(path_or_fileobj=str(rev_pq), path_in_repo="archive/opportunity_revisions.parquet", repo_id=repo, repo_type="dataset", commit_message="chore(v13): persist opportunity_revisions.parquet")
+          gl_json = Path("data/archive/growth_ledger.json")
+          if gl_json.exists():
+              api.upload_file(path_or_fileobj=str(gl_json), path_in_repo="archive/growth_ledger.json", repo_id=repo, repo_type="dataset", commit_message="chore(v16): persist growth_ledger.json")
+          cor_pq = Path("data/lakehouse/v16/corroborated_conflicts.parquet")
+          if cor_pq.exists():
+              api.upload_file(path_or_fileobj=str(cor_pq), path_in_repo="v16/corroborated_conflicts.parquet", repo_id=repo, repo_type="dataset", commit_message="chore(v16): persist corroborated_conflicts.parquet")
           PY
       - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
         uses: softprops/action-gh-release@v2
@@ -199,6 +208,8 @@ jobs:
             data/lakehouse/v9/country_corridors.parquet
             data/lakehouse/archive_cycles.parquet
             data/archive/opportunity_revisions.parquet
+            data/archive/growth_ledger.json
+            data/lakehouse/v16/corroborated_conflicts.parquet
             docs/data/lineage_manifest.json
             state/crawl_checkpoints.json
             data/cache/url_unwrap_cache.json

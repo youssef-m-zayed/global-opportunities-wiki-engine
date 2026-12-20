@@ -35,6 +35,7 @@ jobs:
           - connectors/ror_wikidata_harvester.py
           - connectors/openalex_planetary_awards.py
           - connectors/nsf_awards_harvester.py
+          - connectors/crossref_funders_registry.py
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,6 +58,7 @@ jobs:
           SITEMAP_MAX_FETCH_HTML: "40"
           ROR_PAGES_PER_RUN: "15"
           SOVEREIGN_COUNTRIES_PER_RUN: "20"
+          CROSSREF_MAX_ROWS: "3000"
         run: python ${{ matrix.script }}
       - uses: actions/upload-artifact@v4
         if: always()
@@ -213,6 +215,8 @@ jobs:
           python layer4_quality_engine/graph_trust_rank.py
           python layer4_quality_engine/connector_health_watchdog.py
           python layer3_lakehouse/export_open_api_v1.py
+          python layer3_lakehouse/corroboration_engine.py
+          python layer4_quality_engine/growth_velocity_tracker.py
           python layer4_quality_engine/data_quality_monitor.py
       - name: Publish Cumulative Lakehouse to Hugging Face Datasets ($0 Unlimited)
         continue-on-error: true
@@ -237,6 +241,9 @@ jobs:
           for sf in (Path("state/crawl_checkpoints.json"), Path("state/connector_health.json"), Path("seeds/auto_discovered_sources.json")):
               if sf.exists():
                   api.upload_file(path_or_fileobj=str(sf), path_in_repo=f"state/{sf.name}", repo_id=repo, repo_type="dataset", commit_message=f"chore(v15): persist daily backfill {sf.name}")
+          gl_json = Path("data/archive/growth_ledger.json")
+          if gl_json.exists():
+              api.upload_file(path_or_fileobj=str(gl_json), path_in_repo="archive/growth_ledger.json", repo_id=repo, repo_type="dataset", commit_message="chore(v16): persist daily growth_ledger.json")
           PY
       - name: Publish Cumulative Snapshot to GitHub Releases ($0 CDN)
         uses: softprops/action-gh-release@v2

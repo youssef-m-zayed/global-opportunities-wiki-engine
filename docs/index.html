@@ -100,8 +100,13 @@
         <span>Cold Archive Cycles: <strong id="moatArchiveCycles" class="text-amber-300">0</strong></span>
         <span>Policy PDF/HTML Clauses: <strong id="moatPolicyChunks" class="text-cyan-300">0</strong></span>
         <span>Matryoshka 384d Vectors: <strong id="moatVec384" class="text-teal-300">0</strong></span>
+        <span>Corroborated: <strong id="moatCorroborated" class="text-emerald-300">0</strong></span>
+        <span>Collapsed Dups: <strong id="moatCollapsedDups" class="text-indigo-300">0</strong></span>
+        <span>Conflicts Flagged: <strong id="moatConflicts" class="text-rose-300">0</strong></span>
+        <span>Last Net Delta: <strong id="moatNetDelta" class="text-sky-300">—</strong></span>
         <span>Watchdog Healthy / Quarantined: <strong id="moatWatchdog" class="text-emerald-300">—</strong></span>
       </div>
+      <div id="v16CursorStrip" class="hidden flex flex-wrap gap-1.5 pt-1 text-[10px] border-t border-slate-800/70"></div>
     </section>
 
     <!-- KPI Row -->
@@ -626,6 +631,35 @@
         if (hRes.ok) {
           const hl = await hRes.json();
           document.getElementById("moatWatchdog").textContent = `${fmt(hl.healthy_count || 0)} healthy / ${fmt(hl.degraded_quarantined_count || 0)} quarantined`;
+        }
+      } catch {}
+      try {
+        const [cRes, vRes] = await Promise.all([fetch("./api/v1/corroboration.json"), fetch("./api/v1/growth_velocity.json")]);
+        if (cRes.ok) {
+          const cor = await cRes.json();
+          if (document.getElementById("moatCorroborated")) document.getElementById("moatCorroborated").textContent = fmt(cor.multi_source_clusters || 0);
+          if (document.getElementById("moatConflicts")) document.getElementById("moatConflicts").textContent = fmt(cor.conflicts_detected_count || 0);
+        }
+        if (vRes.ok) {
+          const vel = await vRes.json();
+          const lat = vel.latest || {};
+          if (document.getElementById("moatCollapsedDups")) document.getElementById("moatCollapsedDups").textContent = fmt(lat.collapsed_duplicates || 0);
+          if (document.getElementById("moatNetDelta")) {
+            const ad = Number(lat.net_archive_delta || 0);
+            const ld = Number(lat.net_live_delta || 0);
+            const gd = Number(lat.net_graph_delta || 0);
+            document.getElementById("moatNetDelta").textContent = `${ad >= 0 ? "+" : ""}${fmt(ad)} total (${ld >= 0 ? "+" : ""}${fmt(ld)} live · ${gd >= 0 ? "+" : ""}${fmt(gd)} graph)`;
+          }
+          const strip = document.getElementById("v16CursorStrip");
+          const curs = vel.active_cursors || {};
+          const keys = Object.keys(curs);
+          if (strip && keys.length) {
+            strip.innerHTML = `<span class="text-slate-400 font-semibold mr-1">Deep Cursors:</span>` + keys.map((k) => {
+              const label = k.replace(/_v1\d$/, "").replace(/_/g, " ");
+              return `<span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">${esc(label)}: <strong class="text-sky-300">${fmt(curs[k].last_page)}</strong></span>`;
+            }).join("");
+            strip.classList.remove("hidden");
+          }
         }
       } catch {}
 
