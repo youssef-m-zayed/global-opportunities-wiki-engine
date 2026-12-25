@@ -405,7 +405,15 @@ async function handleRequest(request, env, ctx) {
       const sp = url.searchParams;
       const dedupKey = String(body.dedup_key ?? sp.get("dedup_key") ?? "").trim();
       if (!dedupKey) {
-        return new Response(JSON.stringify({ error: "dedup_key is required" }), { status: 400, headers: corsHeaders() });
+        return new Response(
+          JSON.stringify({
+            engine: "SS Global Opportunities Wikipedia v14",
+            endpoint: "/api/v14/dossier",
+            usage: "GET /api/v14/dossier?dedup_key=<ID>&nationality=EG&degree=undergraduate",
+            sample_dossier_url: `${url.origin}/api/v14/dossier?dedup_key=5fd2ca7deb052e9e&nationality=EG&degree=undergraduate`,
+          }, null, 2),
+          { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) }
+        );
       }
       const pNat = String(body.nationality ?? sp.get("nationality") ?? "EG").toUpperCase().slice(0, 2);
       const pAge = body.age ? Number(body.age) : (sp.get("age") ? Number(sp.get("age")) : null);
@@ -534,7 +542,8 @@ async function synthesizeWikiArticle(dossier, env) {
         { role: "system", content: sys },
         { role: "user", content: userPayload },
       ],
-      max_tokens: 550,
+      response_format: { type: "json_object" },
+      max_tokens: 600,
     });
     const raw = String(res?.response || "");
     const m = raw.match(/\{[\s\S]*\}/);
@@ -566,7 +575,17 @@ async function synthesizeWikiArticle(dossier, env) {
       const sp = url.searchParams;
       const dedupKey = String(body.dedup_key ?? sp.get("dedup_key") ?? "").trim();
       if (!dedupKey) {
-        return new Response(JSON.stringify({ error: "dedup_key is required" }), { status: 400, headers: corsHeaders() });
+        return new Response(
+          JSON.stringify({
+            engine: "SS Global Opportunities Wikipedia v18",
+            endpoint: "/api/v17/wiki-article",
+            usage: "GET /api/v17/wiki-article?dedup_key=<ID>&nationality=EG&degree=undergraduate",
+            sample_article_url: `${url.origin}/api/v17/wiki-article?dedup_key=5fd2ca7deb052e9e&nationality=EG&degree=undergraduate`,
+            compiled_wiki_index_url: `${url.origin}/api/v18/wiki/index`,
+            deep_search_url: `${url.origin}/api/v14/deep-search?q=nursing+medical+scholarship+egypt`,
+          }, null, 2),
+          { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) }
+        );
       }
       const pNat = String(body.nationality ?? sp.get("nationality") ?? "EG").toUpperCase().slice(0, 2);
       const pAge = body.age ? Number(body.age) : (sp.get("age") ? Number(sp.get("age")) : null);
@@ -592,7 +611,15 @@ async function synthesizeWikiArticle(dossier, env) {
       });
       const opp = dossier?.opportunity || null;
       if (!opp) {
-        return new Response(JSON.stringify({ error: "Opportunity not found in Hot Tier", dedup_key: dedupKey }), {
+        // Fallback to pre-compiled v18 CDN static Wiki Article JSON (Cold/Archive safe)
+        try {
+          const apiBase = base.replace(/\/data\/?$/, "/api/v1/wiki");
+          const staticRes = await fetch(`${apiBase}/${encodeURIComponent(dedupKey)}.json`, { cf: { cacheTtl: 600 } });
+          if (staticRes.ok) {
+            return new Response(await staticRes.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=600" }) });
+          }
+        } catch {}
+        return new Response(JSON.stringify({ error: "Opportunity not found in Hot Tier or Compiled Wiki", dedup_key: dedupKey }), {
           status: 404,
           headers: corsHeaders(),
         });
@@ -649,6 +676,22 @@ async function synthesizeWikiArticle(dossier, env) {
       return new Response(JSON.stringify(payload), {
         headers: corsHeaders({ "Cache-Control": "public, max-age=300" }),
       });
+    }
+
+    // v18 Pre-Compiled Static Wiki CDN Endpoints (7-Engine Fused Articles)
+    if (url.pathname === "/api/v18/wiki/index") {
+      const apiBase = base.replace(/\/data\/?$/, "/api/v1/wiki");
+      const r = await fetch(`${apiBase}/index.json`, { cf: { cacheTtl: 300 } });
+      return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) });
+    }
+    if (url.pathname.startsWith("/api/v18/wiki/") && url.pathname.length > "/api/v18/wiki/".length) {
+      const key = decodeURIComponent(url.pathname.slice("/api/v18/wiki/".length)).replace(/[^a-zA-Z0-9_-]/g, "");
+      const apiBase = base.replace(/\/data\/?$/, "/api/v1/wiki");
+      const r = await fetch(`${apiBase}/${encodeURIComponent(key)}.json`, { cf: { cacheTtl: 600 } });
+      if (r.ok) {
+        return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=600" }) });
+      }
+      return new Response(JSON.stringify({ error: "Compiled wiki page not found", dedup_key: key }), { status: 404, headers: corsHeaders() });
     }
 
     // v16 Planetary Corroboration & Growth Velocity Observatory endpoints

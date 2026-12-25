@@ -135,6 +135,7 @@ jobs:
           python layer3_lakehouse/export_open_api_v1.py
           python layer3_lakehouse/corroboration_engine.py
           python layer4_quality_engine/growth_velocity_tracker.py
+          python layer3_lakehouse/wiki_article_compiler.py
           python layer4_quality_engine/data_quality_monitor.py
       - name: Publish Cumulative Lakehouse + v9 Snapshots & State to Hugging Face Datasets
         continue-on-error: true
