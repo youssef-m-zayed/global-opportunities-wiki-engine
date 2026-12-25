@@ -26,6 +26,12 @@ def fetch_clinical_trials(max_rows: int = MAX_STUDIES) -> list[dict]:
 
         try:
             resp = requests.get(ENDPOINT, params=params, timeout=30)
+            if resp.status_code == 400 and next_token:
+                print("[clinical_trials-v19] Expired/invalid pageToken (HTTP 400); auto-resetting to page 1.")
+                next_token = None
+                page_num = 1
+                params.pop("pageToken", None)
+                resp = requests.get(ENDPOINT, params=params, timeout=30)
             if resp.status_code != 200:
                 print(f"[clinical_trials-v15] HTTP {resp.status_code}; keeping {len(records)} rows.")
                 break

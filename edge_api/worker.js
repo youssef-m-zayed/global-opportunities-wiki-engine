@@ -678,10 +678,92 @@ async function synthesizeWikiArticle(dossier, env) {
       });
     }
 
+    // v19 Side-by-Side Opportunity Comparator & Autonomous Egypt Action Digest
+    if (url.pathname === "/api/v19/digest") {
+      const apiBase = base.replace(/\/data\/?$/, "/api/v1");
+      const r = await fetch(`${apiBase}/egypt_digest.json`, { cf: { cacheTtl: 300 } });
+      if (!r.ok) {
+        return new Response(JSON.stringify({ engine: "v19", status: "warming_up", items: [] }), { status: 200, headers: corsHeaders() });
+      }
+      return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) });
+    }
+    if (url.pathname === "/api/v19/compare") {
+      let keys = [];
+      if (request.method === "POST") {
+        try {
+          const b = await request.json();
+          if (Array.isArray(b?.keys)) keys = b.keys;
+        } catch {}
+      }
+      const qp = url.searchParams.get("keys") || "";
+      if (!keys.length && qp) keys = qp.split(",");
+      keys = [...new Set(keys.map((k) => String(k || "").trim()).filter(Boolean))].slice(0, 4);
+      if (!keys.length) {
+        return new Response(
+          JSON.stringify({
+            engine: "SS Global Opportunities Wikipedia v19",
+            endpoint: "/api/v19/compare",
+            usage: "GET /api/v19/compare?keys=<id1>,<id2> (up to 4)",
+            sample_compare_url: `${url.origin}/api/v19/compare?keys=5fd2ca7deb052e9e,20f4becd7c4770a0`,
+          }, null, 2),
+          { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) }
+        );
+      }
+      const pNat = String(url.searchParams.get("nationality") || "EG").toUpperCase().slice(0, 2);
+      const settled = await Promise.all(
+        keys.map(async (dk) => {
+          try {
+            const d = await callSupabaseRpc(env, "get_opportunity_dossier_v14", {
+              p_dedup_key: dk,
+              p_nationality: pNat,
+              p_age: null,
+              p_degree: null,
+              p_gpa: null,
+            });
+            const opp = d?.opportunity || null;
+            if (!opp) return null;
+            return {
+              dedup_key: dk,
+              title: opp.opportunity_name,
+              category_l1: opp.category_l1,
+              country: opp.country,
+              iso2: opp.iso2,
+              funding: opp.funding,
+              fee_usd: Number(opp.fee_usd || 0),
+              egypt_eligible: opp.egypt_eligible,
+              verdict: d?.eligibility_proof?.verdict || "UNVERIFIED",
+              english_policy: d?.eligibility_proof?.english_policy || opp.ielts_req || "Varies",
+              deadline: opp.deadline,
+              trust_rank: Number(opp.trust_rank ?? opp.source_trust ?? 80),
+              provenance_tier: opp.provenance_tier || "TIER_2_VERIFIED_AGGREGATOR",
+              policy_clauses_count: (d?.policy_clauses || []).length,
+              direct_apply_url: opp.official_url,
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      const items = settled.filter(Boolean);
+      const ranked = [...items].sort((a, b) => (a.fee_usd - b.fee_usd) || (b.trust_rank - a.trust_rank) || (b.policy_clauses_count - a.policy_clauses_count));
+      return new Response(
+        JSON.stringify({
+          engine: "v19-comparator",
+          count: items.length,
+          best_zero_barrier_pick: ranked[0]?.dedup_key || null,
+          items,
+        }),
+        { headers: corsHeaders({ "Cache-Control": "public, max-age=180" }) }
+      );
+    }
+
     // v18 Pre-Compiled Static Wiki CDN Endpoints (7-Engine Fused Articles)
     if (url.pathname === "/api/v18/wiki/index") {
       const apiBase = base.replace(/\/data\/?$/, "/api/v1/wiki");
       const r = await fetch(`${apiBase}/index.json`, { cf: { cacheTtl: 300 } });
+      if (!r.ok) {
+        return new Response(JSON.stringify({ wiki_version: "v18", status: "pending_next_pages_deploy", items: [] }), { status: 200, headers: corsHeaders() });
+      }
       return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) });
     }
     if (url.pathname.startsWith("/api/v18/wiki/") && url.pathname.length > "/api/v18/wiki/".length) {

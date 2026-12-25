@@ -29,6 +29,10 @@
         <p class="text-xs text-slate-400">SS Planetary Infrastructure (Cloudflare AI Rerank + Vectorize + Supabase pgvector 0.8.2 halfvec(384)/bit(384) + Formal Eligibility GraphRAG) · $0/mo</p>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
+        <a href="./wiki/index.html"
+           class="px-3 py-1.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25 transition font-medium">
+          Wiki Directory 📚
+        </a>
         <a href="./ARCHITECTURE_V14_SS_BLUEPRINT.md" target="_blank" rel="noopener"
            class="px-3 py-1.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25 transition font-medium">
           Blueprint 🏛
@@ -318,6 +322,22 @@
     <div id="drawerBody" class="space-y-4 text-xs"></div>
   </aside>
 
+  <!-- v19 Floating Side-by-Side Compare Tray & Modal -->
+  <div id="compareTray" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-40 glass rounded-full px-4 py-2 flex items-center gap-3 text-xs border border-sky-500/40 shadow-xl">
+    <span id="compareTrayCount" class="text-sky-300 font-semibold">0/4 selected</span>
+    <button id="openCompareBtn" class="px-3 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white font-semibold">⚖ Compare Now</button>
+    <button id="clearCompareBtn" class="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300">Clear</button>
+  </div>
+  <div id="compareModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-5xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-3 border border-slate-700">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h3 class="text-base font-bold text-white">⚖ Side-by-Side Opportunity Comparator (v19)</h3>
+        <button id="closeCompareModalBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕ Close</button>
+      </div>
+      <div id="compareModalBody"></div>
+    </div>
+  </div>
+
   <script type="module">
     const SUPABASE_URL = "https://sjpytjzcsayzfhfigyzx.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNqcHl0anpjc2F5emZoZmlneXp4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMDE0NDgsImV4cCI6MjExMjY3NzQ0OH0.N4dh0thLkgM1EzmCRx-ruGz4J1abwFKcH0Nf218SerQ";
@@ -362,7 +382,46 @@
     let totalMatched = 0;
     let sortByBestFit = false;
     let useEdgeDeepSearch = true;
+    let compareKeys = [];
     const filters = { egypt: false, free: false, noIelts: false, openingSoon: false };
+
+    function updateCompareTray() {
+      const tray = document.getElementById("compareTray");
+      if (!tray) return;
+      if (!compareKeys.length) { tray.classList.add("hidden"); return; }
+      tray.classList.remove("hidden");
+      document.getElementById("compareTrayCount").textContent = `${compareKeys.length}/4 selected`;
+    }
+
+    async function openCompareModal() {
+      if (!compareKeys.length) return;
+      const modal = document.getElementById("compareModal");
+      const content = document.getElementById("compareModalBody");
+      modal.classList.remove("hidden");
+      content.innerHTML = `<div class="text-slate-400">Comparing ${compareKeys.length} opportunities side-by-side via Edge v19...</div>`;
+      try {
+        const res = await fetch(`${EDGE_API_URL}/api/v19/compare?keys=${encodeURIComponent(compareKeys.join(","))}&nationality=${encodeURIComponent(userProfile.nationality === "Egypt" ? "EG" : "XX")}`);
+        const data = await res.json();
+        const items = data.items || [];
+        if (!items.length) { content.innerHTML = `<div class="text-rose-300">No comparable records found in Hot Tier.</div>`; return; }
+        const winner = data.best_zero_barrier_pick;
+        content.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-${Math.min(items.length, 4)} gap-3">` + items.map((it) => `
+          <div class="p-3 rounded-xl border ${it.dedup_key === winner ? "bg-emerald-950/30 border-emerald-500/50" : "bg-slate-900 border-slate-800"} space-y-1.5 text-xs">
+            ${it.dedup_key === winner ? `<div class="text-[10px] font-bold text-emerald-300">★ BEST ZERO-BARRIER PICK</div>` : ""}
+            <div class="font-semibold text-white">${esc(it.title)}</div>
+            <div class="text-slate-400">${esc(it.category_l1)} · ${esc(it.country)} (${esc(it.iso2)})</div>
+            <div>Fee: <strong class="text-emerald-300">$${Number(it.fee_usd || 0)}</strong> · TR: <strong>${it.trust_rank}</strong></div>
+            <div>Egypt: <strong>${esc(it.egypt_eligible)}</strong> · Verdict: <strong class="text-sky-300">${esc(it.verdict)}</strong></div>
+            <div>English: ${esc(it.english_policy)} · Clauses: ${it.policy_clauses_count}</div>
+            <div>Deadline: ${esc(it.deadline)}</div>
+            <div class="text-slate-300 truncate">${esc(it.funding)}</div>
+            <a href="${esc(it.direct_apply_url)}" target="_blank" rel="noopener" class="inline-block mt-1 px-2.5 py-1 rounded bg-emerald-600 text-white font-semibold">Apply ↗</a>
+          </div>
+        `).join("") + `</div>`;
+      } catch (e) {
+        content.innerHTML = `<div class="text-rose-300">Compare error: ${esc(e.message)}</div>`;
+      }
+    }
 
     const DEFAULT_PROFILE = {
       nationality: "Egypt",
@@ -890,12 +949,27 @@
             <div class="mt-1">${statusBadge(r.status)}</div>
           </td>
           <td class="px-3 py-3 text-amber-300 font-semibold">${Number(r.opportunity_score || 80)}</td>
-          <td class="px-3 py-3 text-right">
+          <td class="px-3 py-3 text-right whitespace-nowrap">
+            <button data-cmp-idx="${idx}" class="cmp-toggle-btn mr-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px]" title="Add to Side-by-Side Compare">⚖</button>
             <a href="${esc(r.official_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" class="px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 hover:bg-sky-500/30 font-medium">Open ↗</a>
           </td>
         </tr>
       `;
       }).join("");
+
+      tbody.querySelectorAll(".cmp-toggle-btn").forEach((btn) => {
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          const row = displayRows[Number(btn.dataset.cmpIdx)];
+          if (!row?.dedup_key) return;
+          if (compareKeys.includes(row.dedup_key)) {
+            compareKeys = compareKeys.filter((k) => k !== row.dedup_key);
+          } else if (compareKeys.length < 4) {
+            compareKeys.push(row.dedup_key);
+          }
+          updateCompareTray();
+        });
+      });
 
       tbody.querySelectorAll(".row-inspect").forEach((tr) => {
         tr.addEventListener("click", () => openInspector(displayRows[Number(tr.dataset.rowIdx)]));
@@ -1064,6 +1138,7 @@
           <div><span class="text-slate-400">Deadline:</span> ${esc(oRow.deadline)} · <span class="text-slate-400">Status:</span> ${esc(oRow.status)}</div>
           <div class="flex flex-wrap gap-2 pt-1">
             <a href="${esc(oRow.official_url)}" target="_blank" rel="noopener" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Apply on Official Portal ↗</a>
+            <a href="./wiki/${encodeURIComponent(oRow.dedup_key || "")}.html" target="_blank" rel="noopener" class="px-3 py-1 rounded bg-cyan-600/25 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/30 font-medium">SEO Wiki Page ↗</a>
             <button id="copyWikiLinkBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy /wiki Link</button>
             <button id="copyMarkdownBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy Markdown</button>
             <button id="copyJsonLdBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy JSON-LD</button>
@@ -1251,6 +1326,9 @@
     };
     document.getElementById("closeDrawerBtn").addEventListener("click", closeDrawer);
     document.getElementById("inspectorBackdrop").addEventListener("click", closeDrawer);
+    document.getElementById("openCompareBtn")?.addEventListener("click", openCompareModal);
+    document.getElementById("clearCompareBtn")?.addEventListener("click", () => { compareKeys = []; updateCompareTray(); });
+    document.getElementById("closeCompareModalBtn")?.addEventListener("click", () => document.getElementById("compareModal").classList.add("hidden"));
 
     // v11 Profile Fit Simulator & System Evolution Toggle
     document.getElementById("profNationality").value = userProfile.nationality;
