@@ -307,7 +307,7 @@
 
   <!-- Entity & Graph Inspector Drawer -->
   <div id="inspectorBackdrop" class="hidden fixed inset-0 bg-black/60 z-40"></div>
-  <aside id="inspectorDrawer" class="hidden fixed right-0 top-0 h-full w-full max-w-xl bg-slate-950 border-l border-slate-800 z-50 overflow-y-auto p-5 space-y-4">
+  <aside id="inspectorDrawer" class="hidden fixed right-0 top-0 h-full w-full max-w-2xl bg-slate-950 border-l border-slate-800 z-50 overflow-y-auto p-5 space-y-4">
     <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
       <div>
         <div class="text-[11px] uppercase tracking-wider text-sky-400 font-semibold">Entity & Graph Inspector</div>
@@ -910,21 +910,40 @@
       try { if (row.dedup_key) window.history.replaceState(null, "", `#wiki=${encodeURIComponent(row.dedup_key)}`); } catch {}
 
       const body = document.getElementById("drawerBody");
-      body.innerHTML = `<div class="text-slate-400">Running Deep Research Dossier (Organization Graph + Formal Eligibility Proof + PDF Clauses + Revisions)...</div>`;
+      body.innerHTML = `<div class="text-slate-400">Generating Bilingual Wikipedia Article v17 (Overview + Infobox + Playbook + Checklist + Official Proof &amp; Clauses)...</div>`;
 
+      let wiki = null;
       let dossier = null;
+      const pNat = userProfile.nationality === "Egypt" ? "EG" : "XX";
       if (studioLive && row.dedup_key) {
         try {
-          const dRes = await fetch(`${EDGE_API_URL}/api/v14/dossier?dedup_key=${encodeURIComponent(row.dedup_key)}&nationality=${encodeURIComponent(userProfile.nationality === "Egypt" ? "EG" : "XX")}&degree=${encodeURIComponent(userProfile.level || "")}`);
-          if (dRes.ok) dossier = await dRes.json();
+          const wRes = await fetch(`${EDGE_API_URL}/api/v17/wiki-article?dedup_key=${encodeURIComponent(row.dedup_key)}&nationality=${encodeURIComponent(pNat)}&degree=${encodeURIComponent(userProfile.level || "")}`);
+          if (wRes.ok) {
+            wiki = await wRes.json();
+            dossier = {
+              opportunity: { ...(row || {}), ...(wiki.infobox || {}), opportunity_name: wiki.infobox?.title || row.opportunity_name, official_url: wiki.direct_apply_url || row.official_url, dedup_key: wiki.dedup_key || row.dedup_key },
+              organization: wiki.organization || null,
+              eligibility_proof: wiki.eligibility_proof || null,
+              policy_clauses: wiki.policy_clauses || [],
+              graph_edges: wiki.graph_edges || [],
+              revisions: wiki.revisions || [],
+              change_log: wiki.change_log || [],
+            };
+          }
         } catch {}
+        if (!dossier) {
+          try {
+            const dRes = await fetch(`${EDGE_API_URL}/api/v14/dossier?dedup_key=${encodeURIComponent(row.dedup_key)}&nationality=${encodeURIComponent(pNat)}&degree=${encodeURIComponent(userProfile.level || "")}`);
+            if (dRes.ok) dossier = await dRes.json();
+          } catch {}
+        }
         if (!dossier) {
           try {
             dossier = await sbFetch("/rpc/get_opportunity_dossier_v14", {
               method: "POST",
               body: JSON.stringify({
                 p_dedup_key: row.dedup_key,
-                p_nationality: userProfile.nationality === "Egypt" ? "EG" : "XX",
+                p_nationality: pNat,
                 p_degree: userProfile.level || null,
               }),
             });
@@ -945,7 +964,48 @@
       const clauses = Array.isArray(dossier?.policy_clauses) ? dossier.policy_clauses : [];
       const edges = Array.isArray(dossier?.graph_edges) ? dossier.graph_edges : [];
       const allLogs = [...(dossier?.revisions || []), ...(dossier?.change_log || [])];
-      const aiBriefHtml = dossier?.ai_executive_brief
+      const art = wiki?.article || null;
+      const langDefault = "ar";
+
+      const wikiArticleSection = art ? `
+        <div id="wikiArticleBox" class="p-3.5 rounded-xl bg-gradient-to-br from-sky-950/60 to-slate-900 border border-sky-500/30 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-semibold text-sky-300">📖 Wikipedia Article v17 <span class="text-[10px] font-normal text-slate-400">(${esc(art.synthesized_by || "grounded")} · ${esc(wiki.edge_cache || "LIVE")})</span></div>
+            <div class="flex gap-1 text-[11px]">
+              <button id="wikiLangAr" class="px-2 py-0.5 rounded bg-sky-600 text-white font-semibold">عربي</button>
+              <button id="wikiLangEn" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">EN</button>
+            </div>
+          </div>
+          <div id="wikiContentAr" dir="rtl" class="space-y-2.5 text-right leading-relaxed">
+            <p class="text-slate-100 text-[13px]">${esc(art.overview_ar)}</p>
+            <div class="text-emerald-300 text-[11px]"><strong>لماذا تهمك:</strong> ${esc(art.why_it_matters_ar)}</div>
+            <div>
+              <div class="font-semibold text-sky-300 mb-1">خطوات التقديم العملية:</div>
+              <ol class="list-decimal list-inside space-y-1 text-slate-200">${(art.steps_ar || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+            </div>
+            ${(art.watchouts_ar || []).length ? `<div class="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]"><strong>تنبيهات مهمة:</strong> ${(art.watchouts_ar || []).map((w) => esc(w)).join(" · ")}</div>` : ""}
+          </div>
+          <div id="wikiContentEn" dir="ltr" class="hidden space-y-2.5 text-left leading-relaxed">
+            <p class="text-slate-100 text-[13px]">${esc(art.overview_en)}</p>
+            <div class="text-emerald-300 text-[11px]"><strong>Why it matters:</strong> ${esc(art.why_it_matters_en)}</div>
+            <div>
+              <div class="font-semibold text-sky-300 mb-1">Step-by-Step Application Playbook:</div>
+              <ol class="list-decimal list-inside space-y-1 text-slate-200">${(art.steps_en || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
+            </div>
+            ${(art.watchouts_en || []).length ? `<div class="p-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px]"><strong>Caveats:</strong> ${(art.watchouts_en || []).map((w) => esc(w)).join(" · ")}</div>` : ""}
+          </div>
+          ${(art.documents || []).length ? `
+            <div class="pt-2 border-t border-slate-800">
+              <div class="font-semibold text-slate-200 mb-1.5">Required Documents Checklist</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${(art.documents || []).map((d) => `<span class="px-2 py-0.5 rounded border text-[10px] ${d.source === "verified_official_rule" ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" : "bg-slate-800 text-slate-300 border-slate-700"}">${d.source === "verified_official_rule" ? "✓ " : ""}${esc(d.item)}</span>`).join("")}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      ` : "";
+
+      const aiBriefHtml = (!art && dossier?.ai_executive_brief)
         ? `<div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 space-y-1"><div class="font-semibold text-sky-300">⚡ Edge AI Executive Brief (Grounded)</div><div class="whitespace-pre-line text-slate-200">${esc(dossier.ai_executive_brief)}</div></div>`
         : "";
 
@@ -1003,11 +1063,13 @@
           <div><span class="text-slate-400">Egypt Eligible:</span> ${esc(oRow.egypt_eligible)} · <span class="text-slate-400">IELTS:</span> ${esc(oRow.ielts_req)}</div>
           <div><span class="text-slate-400">Deadline:</span> ${esc(oRow.deadline)} · <span class="text-slate-400">Status:</span> ${esc(oRow.status)}</div>
           <div class="flex flex-wrap gap-2 pt-1">
-            <a href="${esc(oRow.official_url)}" target="_blank" rel="noopener" class="px-3 py-1 rounded bg-sky-600 text-white font-semibold">Open Official Portal ↗</a>
+            <a href="${esc(oRow.official_url)}" target="_blank" rel="noopener" class="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold">Apply on Official Portal ↗</a>
             <button id="copyWikiLinkBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy /wiki Link</button>
+            <button id="copyMarkdownBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy Markdown</button>
             <button id="copyJsonLdBtn" class="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">Copy JSON-LD</button>
           </div>
         </div>
+        ${wikiArticleSection}
         ${aiBriefHtml}
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Formal Eligibility Proof</h4>${proofHtml}</div>
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Official Policy &amp; PDF Clauses</h4><div class="space-y-1.5">${clausesHtml}</div></div>
@@ -1015,6 +1077,30 @@
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Knowledge Graph Neighbors</h4>${edgesHtml}</div>
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Temporal Audit Change Log</h4><div class="space-y-1.5">${logHtml}</div></div>
       `;
+      document.getElementById("wikiLangAr")?.addEventListener("click", () => {
+        document.getElementById("wikiContentAr")?.classList.remove("hidden");
+        document.getElementById("wikiContentEn")?.classList.add("hidden");
+        document.getElementById("wikiLangAr")?.classList.add("bg-sky-600", "text-white");
+        document.getElementById("wikiLangEn")?.classList.remove("bg-sky-600", "text-white");
+      });
+      document.getElementById("wikiLangEn")?.addEventListener("click", () => {
+        document.getElementById("wikiContentEn")?.classList.remove("hidden");
+        document.getElementById("wikiContentAr")?.classList.add("hidden");
+        document.getElementById("wikiLangEn")?.classList.add("bg-sky-600", "text-white");
+        document.getElementById("wikiLangAr")?.classList.remove("bg-sky-600", "text-white");
+      });
+      document.getElementById("copyMarkdownBtn")?.addEventListener("click", async () => {
+        const md = [
+          `# ${oRow.opportunity_name}`,
+          `- **Official Apply:** ${oRow.official_url}`,
+          `- **Country:** ${oRow.country} (${oRow.iso2}) | **Category:** ${oRow.category_l1}`,
+          `- **Funding:** ${oRow.funding} | **Fee:** $${Number(oRow.fee_usd || 0)}`,
+          `- **Egypt Eligible:** ${oRow.egypt_eligible} | **IELTS:** ${oRow.ielts_req} | **Deadline:** ${oRow.deadline}`,
+          art ? `\n## Overview (AR)\n${art.overview_ar}\n\n## Overview (EN)\n${art.overview_en}\n\n## Application Steps\n${(art.steps_en || []).map((s, i) => `${i + 1}. ${s}`).join("\n")}` : "",
+          `\n_Wiki Permalink: ${wikiPermalink}_`,
+        ].join("\n");
+        try { await navigator.clipboard.writeText(md); document.getElementById("copyMarkdownBtn").textContent = "Copied ✓"; } catch {}
+      });
       document.getElementById("copyWikiLinkBtn")?.addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(wikiPermalink); document.getElementById("copyWikiLinkBtn").textContent = "Copied ✓"; } catch {}
       });

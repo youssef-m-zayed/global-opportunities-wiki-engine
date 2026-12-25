@@ -439,6 +439,218 @@ async function handleRequest(request, env, ctx) {
       });
     }
 
+function buildDeterministicWikiFallback(dossier) {
+  const opp = dossier?.opportunity || {};
+  const org = dossier?.organization || null;
+  const proof = dossier?.eligibility_proof || {};
+  const cat = String(opp.category_l1 || "scholarships").toLowerCase();
+  const title = opp.opportunity_name || "Global Opportunity";
+  const host = org?.canonical_name || opp.funder_domain || opp.country || "Official Host";
+  const country = opp.country || "Global";
+  const funding = opp.funding || "Check official portal";
+  const fee = Number(opp.fee_usd || 0);
+  const feeLabel = fee === 0 ? "$0 (Free)" : `$${fee}`;
+  const feeLabelAr = fee === 0 ? "0$ (مجاني)" : `${fee}$`;
+  const deadline = opp.deadline || "Rolling / Check Portal";
+  const egypt = String(opp.egypt_eligible || "Verify");
+  const eng = proof.english_policy || opp.ielts_req || "Varies";
+
+  const trackDocs = {
+    scholarships: ["Official academic transcript", "Passport / National ID", "CV / Resume", "Statement of Purpose / Motivation Letter", "1–2 Recommendation letters", "Language certificate or MOI letter"],
+    fellowships_exchanges: ["CV / Resume", "Motivation letter / Essay", "Proof of leadership or community impact", "Recommendation letter", "Passport copy"],
+    courses_training: ["Email registration on official platform", "Optional profile bio (no fee for audit/access)"],
+    volunteering_humanitarian: ["CV / Profile", "Short motivation statement", "Availability dates", "Passport (for international mobility)"],
+    hackathons_competitions: ["Team/solo registration", "Project idea / GitHub repo", "Short demo pitch / README"],
+    jobs_internships: ["Updated CV / Resume", "Portfolio / GitHub / LinkedIn", "Short cover note"],
+    grants_funding: ["Project proposal / Pitch deck", "Budget breakdown", "Legal/team profile", "Prior impact metrics"],
+  };
+  const verifiedDocs = Array.isArray(proof.required_documents) ? proof.required_documents : [];
+  const docList = verifiedDocs.length
+    ? verifiedDocs.map((d) => ({ item: String(d), source: "verified_official_rule" }))
+    : (trackDocs[cat] || trackDocs.scholarships).map((d) => ({ item: d, source: "typical_for_track" }));
+
+  const stepsEn = [
+    `Confirm your eligibility verdict (${proof.verdict || "UNVERIFIED"}) and nationality/degree rules on the official portal.`,
+    `Prepare the required documents checklist (${docList.length} items) in PDF format before starting the form.`,
+    `Verify the English requirement (${eng}) — check whether MOI or waiver applies if IELTS is unavailable.`,
+    `Submit directly through the verified official link before the deadline (${deadline}). Application fee: ${feeLabel}.`,
+  ];
+  const stepsAr = [
+    `تأكد من حكم الأهلية (${proof.verdict || "UNVERIFIED"}) وشروط الجنسية والدرجة العلمية على الصفحة الرسمية.`,
+    `جهّز قائمة المستندات المطلوبة (${docList.length} عناصر) بصيغة PDF قبل بدء التقديم.`,
+    `راجع شرط اللغة الإنجليزية (${eng}) وتأكد من قبول خطاب الدراسة بالإنجليزية (MOI) إن لم يتوفر IELTS.`,
+    `قدّم مباشرة عبر الرابط الرسمي الموثق قبل الموعد النهائي (${deadline}) — رسوم التقديم: ${feeLabelAr}.`,
+  ];
+
+  return {
+    overview_en: `${title} is a verified ${cat.replace(/_/g, " ")} opportunity hosted via ${host} (${country}). Listed funding: ${funding}. Current Egypt eligibility status: ${egypt}.`,
+    overview_ar: `${title} هي فرصة موثقة ضمن فئة (${cat.replace(/_/g, " ")}) مقدمة عبر ${host} (${country}). التمويل المذكور: ${funding}. حالة الأهلية لمصر: ${egypt}.`,
+    why_it_matters_en: `Verified directly against ${opp.provenance_tier || "official source"} (TrustRank ${opp.trust_rank ?? opp.source_trust ?? 80}/100) with ${feeLabel} application fee.`,
+    why_it_matters_ar: `موثقة مباشرة وفق مستوى موثوقية (${opp.provenance_tier || "مصدر رسمي"} — درجة ثقة ${opp.trust_rank ?? opp.source_trust ?? 80}/100) وبرسوم تقديم ${feeLabelAr}.`,
+    steps_en: stepsEn,
+    steps_ar: stepsAr,
+    watchouts_en: (proof.blockers || []).length ? proof.blockers : [`Always verify final dates (${deadline}) on the official application page before applying.`],
+    watchouts_ar: (proof.blockers || []).length ? proof.blockers : [`تحقق دائمًا من الموعد النهائي (${deadline}) على البوابة الرسمية قبل إرسال الطلب.`],
+    documents: docList,
+  };
+}
+
+async function synthesizeWikiArticle(dossier, env) {
+  const base = buildDeterministicWikiFallback(dossier);
+  const opp = dossier?.opportunity || {};
+  if (!env.AI || !opp.opportunity_name) {
+    return { ...base, synthesized_by: "deterministic_grounded" };
+  }
+  try {
+    const clausesTxt = (dossier.policy_clauses || []).slice(0, 4).map((c) => `[${c.section_label}] ${c.chunk_text}`).join("\n");
+    const sys = [
+      "You are the Chief Editor of the Global Opportunities Wikipedia.",
+      "Using ONLY the verified JSON facts and official policy clauses provided (NEVER invent dollar amounts, dates, or requirements not in the input),",
+      "return ONLY valid JSON with keys:",
+      "overview_en (2 crisp sentences clearer than an official portal),",
+      "overview_ar (2 clear Modern Standard Arabic sentences),",
+      "why_it_matters_en (1 sentence),",
+      "why_it_matters_ar (1 Arabic sentence),",
+      "steps_en (array of 4 concrete application steps),",
+      "steps_ar (array of 4 concrete Arabic application steps),",
+      "watchouts_en (array of 2 honest caveats/checks),",
+      "watchouts_ar (array of 2 Arabic caveats/checks).",
+    ].join(" ");
+    const userPayload = `OPPORTUNITY: ${JSON.stringify({
+      name: opp.opportunity_name,
+      category: opp.category_l1,
+      country: opp.country,
+      funding: opp.funding,
+      fee_usd: opp.fee_usd,
+      egypt_eligible: opp.egypt_eligible,
+      ielts_req: opp.ielts_req,
+      deadline: opp.deadline,
+      trust_rank: opp.trust_rank,
+      org: dossier?.organization?.canonical_name || opp.funder_domain,
+    })}\nELIGIBILITY_PROOF: ${JSON.stringify(dossier.eligibility_proof || {})}\nCLAUSES:\n${clausesTxt}`.slice(0, 2400);
+
+    const res = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fast", {
+      messages: [
+        { role: "system", content: sys },
+        { role: "user", content: userPayload },
+      ],
+      max_tokens: 550,
+    });
+    const raw = String(res?.response || "");
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (m) {
+      const p = JSON.parse(m[0]);
+      return {
+        overview_en: String(p.overview_en || base.overview_en),
+        overview_ar: String(p.overview_ar || base.overview_ar),
+        why_it_matters_en: String(p.why_it_matters_en || base.why_it_matters_en),
+        why_it_matters_ar: String(p.why_it_matters_ar || base.why_it_matters_ar),
+        steps_en: Array.isArray(p.steps_en) && p.steps_en.length ? p.steps_en.slice(0, 6).map(String) : base.steps_en,
+        steps_ar: Array.isArray(p.steps_ar) && p.steps_ar.length ? p.steps_ar.slice(0, 6).map(String) : base.steps_ar,
+        watchouts_en: Array.isArray(p.watchouts_en) && p.watchouts_en.length ? p.watchouts_en.slice(0, 4).map(String) : base.watchouts_en,
+        watchouts_ar: Array.isArray(p.watchouts_ar) && p.watchouts_ar.length ? p.watchouts_ar.slice(0, 4).map(String) : base.watchouts_ar,
+        documents: base.documents,
+        synthesized_by: "edge_ai_llama_3_1_grounded",
+      };
+    }
+  } catch {}
+  return { ...base, synthesized_by: "deterministic_grounded" };
+}
+
+    // v17 Sovereign Wikipedia Article Engine (Bilingual AR/EN Grounded Article + Playbook + Direct Apply)
+    if (url.pathname === "/api/v17/wiki-article") {
+      let body = {};
+      if (request.method === "POST") {
+        try { body = await request.json(); } catch {}
+      }
+      const sp = url.searchParams;
+      const dedupKey = String(body.dedup_key ?? sp.get("dedup_key") ?? "").trim();
+      if (!dedupKey) {
+        return new Response(JSON.stringify({ error: "dedup_key is required" }), { status: 400, headers: corsHeaders() });
+      }
+      const pNat = String(body.nationality ?? sp.get("nationality") ?? "EG").toUpperCase().slice(0, 2);
+      const pAge = body.age ? Number(body.age) : (sp.get("age") ? Number(sp.get("age")) : null);
+      const pDegree = body.degree ?? sp.get("degree") ?? null;
+      const pGpa = body.gpa ? Number(body.gpa) : null;
+
+      const cacheKey = `v17:wiki:${await shaHex(`${dedupKey}|${pNat}|${pAge || ""}|${pDegree || ""}`)}`;
+      if (env.SS_EDGE_CACHE) {
+        const hit = await env.SS_EDGE_CACHE.get(cacheKey, "json");
+        if (hit) {
+          return new Response(JSON.stringify({ ...hit, edge_cache: "HIT" }), {
+            headers: corsHeaders({ "Cache-Control": "public, max-age=300" }),
+          });
+        }
+      }
+
+      const dossier = await callSupabaseRpc(env, "get_opportunity_dossier_v14", {
+        p_dedup_key: dedupKey,
+        p_nationality: pNat,
+        p_age: pAge,
+        p_degree: pDegree,
+        p_gpa: pGpa,
+      });
+      const opp = dossier?.opportunity || null;
+      if (!opp) {
+        return new Response(JSON.stringify({ error: "Opportunity not found in Hot Tier", dedup_key: dedupKey }), {
+          status: 404,
+          headers: corsHeaders(),
+        });
+      }
+      const article = await synthesizeWikiArticle(dossier, env);
+      const payload = {
+        wiki_version: "v17",
+        edge_cache: "MISS",
+        dedup_key: dedupKey,
+        permalink_hash: `#wiki=${encodeURIComponent(dedupKey)}`,
+        direct_apply_url: opp.official_url || null,
+        infobox: {
+          title: opp.opportunity_name,
+          host: dossier?.organization?.canonical_name || opp.funder_domain || opp.country,
+          category_l1: opp.category_l1,
+          country: opp.country,
+          iso2: opp.iso2,
+          funding: opp.funding,
+          fee_usd: Number(opp.fee_usd || 0),
+          egypt_eligible: opp.egypt_eligible,
+          english_policy: dossier?.eligibility_proof?.english_policy || opp.ielts_req || "Varies",
+          deadline: opp.deadline,
+          deadline_iso: opp.deadline_iso,
+          predicted_next_open_month: opp.predicted_next_open_month || null,
+          status: opp.status,
+          provenance_tier: opp.provenance_tier || "TIER_2_VERIFIED_AGGREGATOR",
+          trust_rank: opp.trust_rank ?? opp.source_trust ?? 80,
+          source_provider: opp.source_provider,
+          financial_breakdown: dossier?.eligibility_proof?.financial_breakdown || {},
+        },
+        article,
+        eligibility_proof: dossier?.eligibility_proof || null,
+        policy_clauses: dossier?.policy_clauses || [],
+        graph_edges: dossier?.graph_edges || [],
+        organization: dossier?.organization || null,
+        program_cycles: dossier?.program_cycles || [],
+        revisions: dossier?.revisions || [],
+        change_log: dossier?.change_log || [],
+        community_stats: dossier?.community_stats || null,
+        schema_org_jsonld: {
+          "@context": "https://schema.org",
+          "@type": "EducationalOccupationalProgram",
+          name: opp.opportunity_name,
+          description: article.overview_en,
+          url: opp.official_url,
+          identifier: dedupKey,
+          provider: dossier?.organization ? { "@type": "Organization", name: dossier.organization.canonical_name, url: dossier.organization.official_url } : undefined,
+          applicationDeadline: opp.deadline_iso || opp.deadline,
+        },
+      };
+      if (env.SS_EDGE_CACHE) {
+        ctx.waitUntil(env.SS_EDGE_CACHE.put(cacheKey, JSON.stringify(payload), { expirationTtl: 21600 }));
+      }
+      return new Response(JSON.stringify(payload), {
+        headers: corsHeaders({ "Cache-Control": "public, max-age=300" }),
+      });
+    }
+
     // v16 Planetary Corroboration & Growth Velocity Observatory endpoints
     if (url.pathname === "/api/v16/corroboration") {
       const apiBase = base.replace(/\/data\/?$/, "/api/v1");
