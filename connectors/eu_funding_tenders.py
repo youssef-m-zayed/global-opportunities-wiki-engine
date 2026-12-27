@@ -50,24 +50,30 @@ def fetch_eu_calls(max_pages: int = MAX_PAGES) -> list[dict]:
         params = {
             "apiKey": "SEDIA",
             "text": query_text,
-            "pageSize": 100,
+            "pageSize": 50,
             "pageNumber": page,
         }
         try:
             resp = requests.post(
                 ENDPOINT,
                 params=params,
-                headers={"User-Agent": "GlobalOpportunitiesWiki/16.0"},
-                timeout=30,
+                headers={"User-Agent": "GlobalOpportunitiesWiki/20.0"},
+                timeout=35,
             )
             if resp.status_code in (429, 500, 502, 503, 504):
-                print(f"[eu_tenders-v16] HTTP {resp.status_code} slice={slice_name} p={page}; keeping {len(records)} rows.")
-                break
+                print(f"[eu_tenders-v16] HTTP {resp.status_code} slice={slice_name} p={page}; advancing slice.")
+                slice_idx = (slice_idx + 1) % len(EU_SLICES)
+                page = 1
+                pages_done += 1
+                continue
             resp.raise_for_status()
             results = resp.json().get("results", [])
         except Exception as exc:
-            print(f"[eu_tenders-v16] Stopped slice={slice_name} p={page} ({exc}); keeping {len(records)} rows.")
-            break
+            print(f"[eu_tenders-v16] Timeout/error slice={slice_name} p={page} ({exc}); advancing slice.")
+            slice_idx = (slice_idx + 1) % len(EU_SLICES)
+            page = 1
+            pages_done += 1
+            continue
 
         if not results:
             slice_idx = (slice_idx + 1) % len(EU_SLICES)

@@ -678,6 +678,92 @@ async function synthesizeWikiArticle(dossier, env) {
       });
     }
 
+    // v20 Community Verification Gateway + 3-Horizon Pathway Planner + Merkle Trust Seal
+    if (url.pathname === "/api/v20/trust-seal") {
+      const apiBase = base.replace(/\/data\/?$/, "/api/v1");
+      const r = await fetch(`${apiBase}/trust_seal.json`, { cf: { cacheTtl: 300 } });
+      if (!r.ok) {
+        return new Response(JSON.stringify({ seal_version: "v20", status: "pending_next_pages_deploy" }), { status: 200, headers: corsHeaders() });
+      }
+      return new Response(await r.text(), { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) });
+    }
+    if (url.pathname === "/api/v20/pathway") {
+      let body = {};
+      if (request.method === "POST") {
+        try { body = await request.json(); } catch {}
+      }
+      const sp = url.searchParams;
+      const pNat = String(body.nationality ?? sp.get("nationality") ?? "EG").toUpperCase().slice(0, 2);
+      const pAge = Number(body.age ?? sp.get("age") ?? 22);
+      const pDeg = String(body.degree ?? sp.get("degree") ?? "undergraduate");
+      const pMaxFee = body.max_fee !== undefined ? Number(body.max_fee) : (sp.get("max_fee") !== null ? Number(sp.get("max_fee")) : 0);
+      const pNoIelts = Boolean(body.no_ielts ?? (sp.get("no_ielts") !== "0"));
+      const pField = String(body.field_query ?? sp.get("field") ?? "nursing medical scholarship").slice(0, 120);
+
+      const cKey = `v20:path:${await shaHex(`${pNat}|${pAge}|${pDeg}|${pMaxFee}|${pNoIelts}|${pField}`)}`;
+      if (env.SS_EDGE_CACHE) {
+        const hit = await env.SS_EDGE_CACHE.get(cKey, "json");
+        if (hit) return new Response(JSON.stringify({ ...hit, edge_cache: "HIT" }), { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) });
+      }
+      const plan = await callSupabaseRpc(env, "build_v20_pathway_plan", {
+        p_nationality: pNat,
+        p_age: pAge,
+        p_degree: pDeg,
+        p_gpa: null,
+        p_max_fee: pMaxFee,
+        p_no_ielts: pNoIelts,
+        p_field_query: pField,
+      });
+      if (env.SS_EDGE_CACHE && plan) {
+        ctx.waitUntil(env.SS_EDGE_CACHE.put(cKey, JSON.stringify(plan), { expirationTtl: 900 }));
+      }
+      return new Response(JSON.stringify({ ...plan, edge_cache: "MISS" }), { headers: corsHeaders({ "Cache-Control": "public, max-age=300" }) });
+    }
+    if (url.pathname === "/api/v20/signal") {
+      if (request.method === "GET") {
+        const dk = String(url.searchParams.get("dedup_key") || "").trim();
+        if (!dk) {
+          return new Response(JSON.stringify({ engine: "v20-community-signal", usage: "GET ?dedup_key=... or POST {dedup_key, signal_type|outcome_status}" }), { headers: corsHeaders() });
+        }
+        const summary = await callSupabaseRpc(env, "get_v20_signal_summary", { p_dedup_key: dk });
+        return new Response(JSON.stringify(summary), { headers: corsHeaders() });
+      }
+      if (request.method === "POST") {
+        const body = await request.json();
+        const dk = String(body.dedup_key || "").trim();
+        if (!dk) return new Response(JSON.stringify({ error: "dedup_key required" }), { status: 400, headers: corsHeaders() });
+        const ip = request.headers.get("CF-Connecting-IP") || "anon";
+        const ua = request.headers.get("User-Agent") || "ua";
+        const reporterHash = await shaHex(`ss-v20-salt:${ip}:${ua.slice(0, 40)}`);
+        if (env.SS_EDGE_CACHE) {
+          const rlKey = `v20:rl:${reporterHash.slice(0, 16)}`;
+          const used = Number((await env.SS_EDGE_CACHE.get(rlKey)) || 0);
+          if (used >= 15) {
+            return new Response(JSON.stringify({ ok: false, error: "rate_limit_exceeded" }), { status: 429, headers: corsHeaders() });
+          }
+          ctx.waitUntil(env.SS_EDGE_CACHE.put(rlKey, String(used + 1), { expirationTtl: 3600 }));
+        }
+        if (body.outcome_status) {
+          const out = await callSupabaseRpc(env, "submit_v20_community_outcome", {
+            p_dedup_key: dk,
+            p_iso2: String(body.iso2 || "EG").toUpperCase().slice(0, 2),
+            p_outcome_status: String(body.outcome_status).toLowerCase(),
+            p_gpa_band: body.gpa_band || null,
+            p_english_score: body.english_score || null,
+            p_notes: body.notes || null,
+          });
+          return new Response(JSON.stringify(out), { headers: corsHeaders() });
+        }
+        const sig = await callSupabaseRpc(env, "submit_v20_verification_signal", {
+          p_dedup_key: dk,
+          p_signal_type: String(body.signal_type || "verified_legit").toLowerCase(),
+          p_reporter_hash: reporterHash,
+          p_evidence_url: body.evidence_url || null,
+        });
+        return new Response(JSON.stringify(sig), { headers: corsHeaders() });
+      }
+    }
+
     // v19 Side-by-Side Opportunity Comparator & Autonomous Egypt Action Digest
     if (url.pathname === "/api/v19/digest") {
       const apiBase = base.replace(/\/data\/?$/, "/api/v1");

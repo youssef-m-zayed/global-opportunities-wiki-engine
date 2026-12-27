@@ -175,9 +175,14 @@
           <span id="profileSummaryPill" class="text-[11px] font-normal px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">Egypt · Undergraduate/Nursing/Tech · $0 · No IELTS</span>
           <span id="profileChevron" class="text-xs text-slate-400">▾</span>
         </button>
-        <button id="sortBestFitBtn" class="chip-btn px-3 py-1 rounded-lg border border-slate-700 bg-slate-900/70 text-xs text-slate-300 font-medium">
-          Sort by Best Fit ✨
-        </button>
+        <div class="flex items-center gap-2">
+          <button id="buildPathwayBtn" class="px-3 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-xs text-emerald-200 font-semibold">
+            🧭 Build 6-Month Pathway
+          </button>
+          <button id="sortBestFitBtn" class="chip-btn px-3 py-1 rounded-lg border border-slate-700 bg-slate-900/70 text-xs text-slate-300 font-medium">
+            Sort by Best Fit ✨
+          </button>
+        </div>
       </div>
       <div id="profilePanelBody" class="hidden grid grid-cols-1 md:grid-cols-5 gap-3 text-xs pt-2 border-t border-slate-800/80">
         <div>
@@ -335,6 +340,16 @@
         <button id="closeCompareModalBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕ Close</button>
       </div>
       <div id="compareModalBody"></div>
+    </div>
+  </div>
+
+  <div id="pathwayModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-5xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-3 border border-emerald-500/30">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <h3 class="text-base font-bold text-white">🧭 Personalized 6-Month Opportunity Pathway (v20)</h3>
+        <button id="closePathwayModalBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">✕ Close</button>
+      </div>
+      <div id="pathwayModalBody" class="text-xs space-y-4"></div>
     </div>
   </div>
 
@@ -1146,6 +1161,18 @@
         </div>
         ${wikiArticleSection}
         ${aiBriefHtml}
+        <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <h4 class="font-semibold text-slate-200">Community Verification &amp; Outcomes (v20)</h4>
+            <span id="sigStatsPill" class="text-[11px] text-slate-400">Loading votes...</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5 text-[11px]">
+            <button data-sig="verified_legit" class="v20-sig-btn px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/30">✓ Verified Legit</button>
+            <button data-sig="link_dead" class="v20-sig-btn px-2.5 py-1 rounded bg-amber-600/20 hover:bg-amber-600/35 text-amber-300 border border-amber-500/30">🔗 Dead Link</button>
+            <button data-sig="scam_report" class="v20-sig-btn px-2.5 py-1 rounded bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/30">⚠ Report Scam</button>
+            <button data-out="awarded" class="v20-out-btn px-2.5 py-1 rounded bg-sky-600/20 hover:bg-sky-600/35 text-sky-300 border border-sky-500/30">🎓 I Got Awarded!</button>
+          </div>
+        </div>
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Formal Eligibility Proof</h4>${proofHtml}</div>
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Official Policy &amp; PDF Clauses</h4><div class="space-y-1.5">${clausesHtml}</div></div>
         <div><h4 class="font-semibold text-slate-200 mb-1.5">Linked Organization</h4>${orgHtml}</div>
@@ -1181,6 +1208,46 @@
       });
       document.getElementById("copyJsonLdBtn")?.addEventListener("click", async () => {
         try { await navigator.clipboard.writeText(JSON.stringify(jsonLdObj, null, 2)); document.getElementById("copyJsonLdBtn").textContent = "Copied ✓"; } catch {}
+      });
+      const refreshSignals = async () => {
+        if (!oRow.dedup_key) return;
+        try {
+          const sr = await fetch(`${EDGE_API_URL}/api/v20/signal?dedup_key=${encodeURIComponent(oRow.dedup_key)}`);
+          if (sr.ok) {
+            const s = await sr.json();
+            const el = document.getElementById("sigStatsPill");
+            if (el) el.textContent = `✓ ${s.verified_legit || 0} legit · 🔗 ${s.link_dead || 0} dead · ⚠ ${s.scam_report || 0} scam · 🎓 ${s.awarded_count || 0} awarded`;
+          }
+        } catch {}
+      };
+      refreshSignals();
+      body.querySelectorAll(".v20-sig-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await fetch(`${EDGE_API_URL}/api/v20/signal`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ dedup_key: oRow.dedup_key, signal_type: btn.dataset.sig }),
+            });
+            btn.textContent += " ✓";
+            refreshSignals();
+          } catch {}
+        });
+      });
+      body.querySelectorAll(".v20-out-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await fetch(`${EDGE_API_URL}/api/v20/signal`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ dedup_key: oRow.dedup_key, outcome_status: btn.dataset.out, iso2: userProfile.nationality === "Egypt" ? "EG" : "XX" }),
+            });
+            btn.textContent += " ✓";
+            refreshSignals();
+          } catch {}
+        });
       });
     }
 
@@ -1329,6 +1396,38 @@
     document.getElementById("openCompareBtn")?.addEventListener("click", openCompareModal);
     document.getElementById("clearCompareBtn")?.addEventListener("click", () => { compareKeys = []; updateCompareTray(); });
     document.getElementById("closeCompareModalBtn")?.addEventListener("click", () => document.getElementById("compareModal").classList.add("hidden"));
+    document.getElementById("closePathwayModalBtn")?.addEventListener("click", () => document.getElementById("pathwayModal").classList.add("hidden"));
+    document.getElementById("buildPathwayBtn")?.addEventListener("click", async () => {
+      const modal = document.getElementById("pathwayModal");
+      const body = document.getElementById("pathwayModalBody");
+      modal.classList.remove("hidden");
+      body.innerHTML = `<div class="text-slate-400">Building your 3-Horizon Personalized Pathway via Edge v20 + Supabase Eligibility Proof...</div>`;
+      try {
+        const nat = userProfile.nationality === "Egypt" ? "EG" : "XX";
+        const fq = String(userProfile.fields || "nursing medical scholarship").replace(/,/g, " ");
+        const res = await fetch(`${EDGE_API_URL}/api/v20/pathway?nationality=${encodeURIComponent(nat)}&degree=${encodeURIComponent(userProfile.level || "undergraduate")}&max_fee=${encodeURIComponent(userProfile.maxFee || 0)}&no_ielts=${userProfile.ielts === "no_ielts" ? "1" : "0"}&field=${encodeURIComponent(fq)}`);
+        const d = await res.json();
+        const renderCol = (title, items, badgeColor) => `
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+            <div class="font-semibold ${badgeColor}">${title} (${(items || []).length})</div>
+            ${(items || []).map((it) => `
+              <div class="p-2 rounded bg-slate-950/80 border border-slate-800/80 space-y-0.5">
+                <div class="font-medium text-white">${esc(it.opportunity_name)}</div>
+                <div class="text-slate-400">${esc(it.country || "Global")} · ${esc(it.category_l1)} · TR ${it.trust_rank || 80}${it.predicted_next_open_month ? ` · Opens M${it.predicted_next_open_month}` : ""}</div>
+                <a href="${esc(it.official_url)}" target="_blank" rel="noopener" class="text-sky-400 hover:underline">Open Official Portal ↗</a>
+              </div>
+            `).join("") || `<div class="text-slate-500">No items matched</div>`}
+          </div>
+        `;
+        body.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          ${renderCol("1️⃣ Immediate Zero-Barrier Wins (This Week)", d.horizon_1_immediate_wins, "text-emerald-300")}
+          ${renderCol("2️⃣ Open Scholarships & Fellowships", d.horizon_2_open_scholarships, "text-sky-300")}
+          ${renderCol("3️⃣ Upcoming Cycles (Prep Early)", d.horizon_3_prep_upcoming_cycles, "text-violet-300")}
+        </div>`;
+      } catch (e) {
+        body.innerHTML = `<div class="text-rose-300">Pathway error: ${esc(e.message)}</div>`;
+      }
+    });
 
     // v11 Profile Fit Simulator & System Evolution Toggle
     document.getElementById("profNationality").value = userProfile.nationality;
