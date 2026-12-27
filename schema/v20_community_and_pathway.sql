@@ -251,7 +251,7 @@ BEGIN
             COALESCE(pe.typical_open_month, EXTRACT(MONTH FROM (NOW() + INTERVAL '45 days'))::INT) AS predicted_next_open_month,
             90 AS cycle_stability_score,
             pe.recurrence_pattern AS deadline,
-            (SELECT pc.apply_url FROM public.program_cycles pc WHERE pc.entity_id = pe.entity_id AND pc.apply_url IS NOT NULL LIMIT 1) AS official_url,
+            (SELECT pc.official_apply_url FROM public.program_cycles pc WHERE pc.entity_id = pe.entity_id AND pc.official_apply_url IS NOT NULL LIMIT 1) AS official_url,
             95 AS trust_rank
         FROM public.program_entities pe
         WHERE pe.category_l1 IN ('scholarships', 'fellowships_exchanges')
