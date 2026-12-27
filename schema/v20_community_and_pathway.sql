@@ -251,11 +251,11 @@ BEGIN
             EXTRACT(MONTH FROM (NOW() + INTERVAL '45 days'))::INT AS predicted_next_open_month,
             90 AS cycle_stability_score,
             pe.recurrence_pattern AS deadline,
-            pe.official_url,
+            pe.canonical_url AS official_url,
             95 AS trust_rank
         FROM public.program_entities pe
         WHERE pe.category_l1 IN ('scholarships', 'fellowships_exchanges')
-          AND pe.official_url IS NOT NULL
+          AND pe.canonical_url IS NOT NULL
         ORDER BY pe.verified_tier ASC, pe.entity_id ASC
         LIMIT 6
     ) t;
